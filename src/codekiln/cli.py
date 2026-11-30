@@ -68,6 +68,56 @@ def mcp() -> None:
 
 
 @app.command()
+def worker(
+    db: Path | None = None,
+    once: bool = typer.Option(False, help="Exit when the queue is empty instead of waiting for more jobs."),
+    poll_s: float = typer.Option(5.0, min=0.5),
+    timeout_s: int = typer.Option(14400, min=60, help="Kill a job that runs longer than this."),
+) -> None:
+    """Run queued jobs (from the portal or `jobs`) one at a time, each as a normal `codekiln factory` run."""
+    from codekiln.worker import serve
+
+    path = db or Path(Settings().db_path)
+    typer.echo(f"worker: watching {path} (Ctrl+C to stop)")
+    try:
+        n = serve(path, poll_s=poll_s, once=once, timeout_s=timeout_s)
+    except KeyboardInterrupt:
+        typer.echo("worker stopped")
+        raise typer.Exit(0) from None
+    typer.echo(f"worker: {n} job(s) processed")
+
+
+@app.command()
+def portal(
+    host: str = typer.Option("127.0.0.1", help="Bind address. Keep it on localhost, or put TLS in front."),
+    port: int = typer.Option(8765, min=1, max=65535),
+    db: Path | None = None,
+    ledger_csv: Path | None = None,
+) -> None:
+    """Serve the web portal (queue a run, watch runs and spend). Needs CODEKILN_PORTAL_TOKEN and the portal extra."""
+    import os
+
+    token = os.environ.get("CODEKILN_PORTAL_TOKEN", "")
+    try:
+        import uvicorn
+
+        from codekiln.portal import MIN_TOKEN, create_app
+    except ImportError as e:  # fastapi and uvicorn are an optional extra
+        typer.echo('Portal support is not installed: pip install "codekiln[portal]"', err=True)
+        raise typer.Exit(2) from e
+    settings = Settings()
+    try:
+        app_ = create_app(db or Path(settings.db_path), token, ledger_csv or Path(settings.billing_ledger),
+                          settings.max_budget_usd)
+    except ValueError as e:
+        typer.echo(f"{e}. Set CODEKILN_PORTAL_TOKEN (at least {MIN_TOKEN} characters).", err=True)
+        raise typer.Exit(2) from e
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        typer.echo(f"warning: {host} is not loopback; put TLS in front of the portal", err=True)
+    uvicorn.run(app_, host=host, port=port, log_level="info")
+
+
+@app.command()
 def status(
     run_id: int | None = typer.Option(None, help="Run to show (default: the latest)."),
     db: Path | None = None,

@@ -24,6 +24,10 @@ CREATE TABLE IF NOT EXISTS validation_executions (
 CREATE TABLE IF NOT EXISTS eval_runs (
   id INTEGER PRIMARY KEY, candidate_id INTEGER REFERENCES task_candidates(id),
   model_id TEXT, resolved INTEGER, bloat_ratio REAL, blast_radius INTEGER, atif_path TEXT);
+CREATE TABLE IF NOT EXISTS jobs (
+  id INTEGER PRIMARY KEY, repo TEXT NOT NULL, commit_sha TEXT, slots INTEGER NOT NULL,
+  max_budget_usd REAL NOT NULL, status TEXT NOT NULL, run_id INTEGER, exit_code INTEGER,
+  log_tail TEXT, created_at TEXT, started_at TEXT, finished_at TEXT);
 """
 
 
