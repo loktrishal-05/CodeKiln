@@ -328,6 +328,7 @@ scripts/demo_run.sh --dry-run        # ingest and plan only, no key or Docker
 | `red-team` / `verify-isolated` | Cheat attempts in Harbor / grade a diff in a hardened container |
 | `matrix` / `report` | Cross-task variation matrix / offline dashboard |
 | `test-critic` / `blind-panel` / `calibrate` | Extra validation and difficulty calibration |
+| `from-commit` | Draft a task from a real feature commit in a repo you own (parent = base, tests = hidden tests), staged for `verify` |
 | `solve` | Measured solve rate of a model on a package, key kept on the host (needs Docker) |
 
 **In Docker (no local Python):** the root `Dockerfile` carries CodeKiln, Harbor 0.25 and the Docker CLI with

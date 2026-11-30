@@ -409,6 +409,40 @@ def ideate(
         raise typer.Exit(1)
 
 
+@app.command(name="from-commit")
+def from_commit(
+    repo: Path,
+    commit: str,
+    out: Path = Path("staging"),
+    repo_url: str | None = typer.Option(None, help="URL the task container clones (default: REPO's origin)."),
+    license: str = "NOASSERTION",
+) -> None:
+    """Draft a task from a real feature COMMIT in REPO (its parent is the base) and stage it for `verify`.
+
+    The commit's non-test changes are the reference solution, its new tests the hidden tests. The Harbor
+    gate (`codekiln verify OUT/<task>`) decides if it is valid. The instruction is built from the commit
+    message and test names: read it before use. Use on history you own; a public feature is rejected
+    by the contamination firewall.
+    """
+    import subprocess
+
+    from codekiln.synthesis.emit import write_package
+    from codekiln.synthesis.from_commit import base_of, draft_spec
+    from codekiln.synthesis.models import SynthesisError
+
+    try:
+        spec = draft_spec(repo, commit)
+        url = repo_url or subprocess.run(
+            ["git", "config", "--get", "remote.origin.url"], cwd=repo, capture_output=True, text=True, check=False,
+        ).stdout.strip() or str(repo.resolve())
+        task = write_package(out / spec.task, spec, repo_url=url, base_commit=base_of(repo, commit), license=license)
+    except (SynthesisError, OSError, ValueError) as e:
+        typer.echo(f"from-commit failed: {e}", err=True)
+        raise typer.Exit(2) from e
+    typer.echo(f"{spec.task}: {len(spec.requirements)} REQ, {len(spec.f2p)} F2P, {spec.difficulty} -> {task}")
+    typer.echo(f"next: codekiln verify {task}   (Harbor decides; review instruction.md first)")
+
+
 @app.command()
 def solve(
     packages: list[Path],
