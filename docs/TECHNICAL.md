@@ -175,6 +175,8 @@ Variation is produced by construction and proved by execution:
 | Hardened re-grade | `codekiln verify-isolated` | fresh container, `--network none`, `--cap-drop ALL`, `no-new-privileges`, pids/memory/cpu caps |
 | Red team | `codekiln red-team` | four deterministic attacks (edit tests, read hidden, hardcode, tamper verifier). **Measured: all 20 attacks (4 x 5 packages) scored 0.0; no package blocked** (`samples/red_team/`) |
 | Explainer video narration | Windows offline voice + ffmpeg | no model, no credits |
+| Development assistant | Claude Code (Anthropic) | used by the team to write and review code, docs and the deck; every change went through a PR with ruff, mypy and pytest in CI, and every number in the docs was checked by running it |
+| Submission deck | Google Slides, from the organisers' template | figures taken from `samples/` and this document |
 
 ## Assumptions and known limits
 - Python repos with pytest; one repo (click). The Node/TypeScript adapter was cut once the rules pinned the target.

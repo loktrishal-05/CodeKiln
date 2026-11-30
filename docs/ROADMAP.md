@@ -30,7 +30,7 @@ The organizers' guide (summarised in `docs/SPEC.md` -> Official rules) changes f
 - [x] **[H]** Cross-task oracle matrix (`codekiln matrix` -> `variation_matrix.json`) + heatmap in the dashboard
 - [x] **[H]** `samples/`: the 5 final click packages + their Harbor nop/oracle logs, committed (exception to the no-generated-output rule)
 - [x] **[H]** `docs/TECHNICAL.md`: design decisions, assumptions, reused components, every model/tool used, variation strategy, manual-fix log
-- [ ] **[H]** Submission assets: video, Hack2Skill deck from the Resources template (all review)
+- [ ] **[H]** Submission assets: video, Hack2Skill deck from the Resources template (all review). Deck done (13 slides, Google Slides); video pending
 
 ## Wave 2: finale differentiators (Dec 7 - Dec 19)
 
