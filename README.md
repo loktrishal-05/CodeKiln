@@ -301,6 +301,30 @@ harbor run -p samples/click-parse-bool -a nop    -k 1 -o runs/judge -y    # rewa
 harbor run -p samples/click-parse-bool -a oracle -k 1 -o runs/judge -y    # reward 1.0
 ```
 
+## Use it from your editor (MCP)
+
+`codekiln mcp` serves CodeKiln to an editor agent over the Model Context Protocol, so Claude Code, Cursor or VS Code can plan tasks, check packages and run the Harbor gate on the repo you have open. The agent proposes; the manifest check, planner and Harbor decide. No tool lets the calling model declare that a package passed.
+
+Install with the `mcp` extra (same command in bash, zsh, PowerShell and cmd), then register it once:
+
+```
+uv tool install --force --python 3.12 --from "codekiln[mcp] @ git+https://github.com/loktrishal-05/CodeKiln" codekiln
+```
+
+| Editor | Registration |
+|---|---|
+| Claude Code | `claude mcp add codekiln -- codekiln mcp` |
+| Cursor | `.cursor/mcp.json`: `{"mcpServers": {"codekiln": {"command": "codekiln", "args": ["mcp"]}}}` |
+| VS Code | `.vscode/mcp.json`: `{"servers": {"codekiln": {"type": "stdio", "command": "codekiln", "args": ["mcp"]}}}` |
+
+| Tool | What it does | Needs |
+|---|---|---|
+| `doctor` | Machine readiness with exact fixes | nothing |
+| `list_packages` | Packages under a folder, with category, difficulty, base commit, manifest integrity | nothing |
+| `check_integrity` | Byte-for-byte check of a package against its SHA-256 manifest | nothing |
+| `plan_tasks` | Plan candidate tasks for a repo and pin the commit | git |
+| `verify_package` | The 3-state Harbor gate: `nop` 0.0, `oracle` 1.0 | Docker, Harbor |
+
 ## Develop
 
 Requires Python 3.12+, Docker with `buildx`, and the Harbor CLI (`uv tool install "harbor==0.25.*"`). Docker and Harbor are only needed to *run* packages, not for the tests.
