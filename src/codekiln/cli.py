@@ -56,6 +56,20 @@ def run(
 
 
 @app.command()
+def doctor() -> None:
+    """Check this machine can run CodeKiln and Harbor; print the exact fix for anything missing."""
+    from codekiln.doctor import run_checks
+
+    checks = run_checks(Settings().llm_api_key)
+    for c in checks:
+        mark = "ok  " if c.ok else ("FAIL" if c.required else "warn")
+        typer.echo(f"[{mark}] {c.name}: {c.detail}")
+    if not all(c.ok for c in checks if c.required):
+        raise typer.Exit(1)
+    typer.echo("ready: try `harbor run -p samples/click-parse-bool -a oracle -k 1 -o runs/try -y`")
+
+
+@app.command()
 def factory(
     repo: str | None = typer.Argument(None, help="Git URL, directory or zip to plan from (new run)."),
     run_id: int | None = typer.Option(None, help="Resume an existing run instead of planning."),
