@@ -1031,3 +1031,33 @@ def verify_isolated(
         typer.echo(f"  blocked: {res.blocked_reason}", err=True)
     if not res.ok:
         raise typer.Exit(1)
+
+
+@app.command(name="fleet-run")
+def fleet_run(
+    tasks: list[Path],
+    backend: str | None = None,
+    agent: str = "oracle",
+    concurrency: int = typer.Option(8, min=1),
+    timeout_s: int = typer.Option(900, min=1),
+    out: Path = Path("runs/fleet"),
+    receipt: Path | None = None,
+) -> None:
+    """Dispatch Harbor trials across TASKS on docker, modal, or daytona sandbox backends."""
+    from codekiln.validation.cloud_fleet import FleetConfig, FleetError, parse_backend, run_fleet
+
+    chosen = parse_backend(backend or Settings().sandbox_backend)
+    cfg = FleetConfig(backend=chosen, concurrency=concurrency, timeout_s=timeout_s)
+    try:
+        res = run_fleet(tasks, out, agent=agent, config=cfg)
+    except (FleetError, OSError, ValueError) as e:
+        typer.echo(f"fleet-run failed: {e}", err=True)
+        raise typer.Exit(2) from e
+    dst = receipt or out / "fleet_receipt.json"
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.write_text(res.to_json(), encoding="utf-8", newline="\n")
+    for name, rew in res.rewards.items():
+        typer.echo(f"  {name:>28} backend={res.backend} reward={rew}")
+    if res.crashed:
+        typer.echo(f"  crashed ({len(res.crashed)}): {list(res.crashed)}", err=True)
+        raise typer.Exit(1)

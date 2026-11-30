@@ -54,9 +54,9 @@ def test_render_dockerfile_hardened_and_rejects_non_python():
     assert 'RUN python -m pip install --no-cache-dir ".[dev]"' in df
     assert 'CMD ["pytest", "-q"]' in df
 
-    node_profile = RepoProfile("node", "3.12", "none", "unknown", (), (), ("package.json",))
+    unknown_profile = RepoProfile("unknown", "3.12", "none", "unknown", (), (), ())
     with pytest.raises(BootstrapError, match="unsupported stack"):
-        render_dockerfile(node_profile)
+        render_dockerfile(unknown_profile)
 
 
 def test_bootstrap_env_builds_once_caches_and_records_db(tmp_path: Path):

@@ -70,14 +70,25 @@ def image_tag(repo_id: str, commit: str, arch: str = "auto") -> str:
     return f"codekiln/env:{short_commit}-{short_arch}-{key_hash}"
 
 
+_STACK_TEMPLATES: dict[str, tuple[str, list[str]]] = {
+    "python": ("dockerfiles/python.Dockerfile.j2", ["pytest", "-q"]),
+    "node": ("dockerfiles/node.Dockerfile.j2", ["npx", "vitest", "run"]),
+    "cpp": ("dockerfiles/cpp.Dockerfile.j2", ["ctest", "--test-dir", "build", "--output-on-failure"]),
+}
+
+
 def render_dockerfile(profile: RepoProfile) -> str:
-    """Render the Dockerfile for a profiled repository."""
-    if profile.stack != "python":
-        raise BootstrapError(f"unsupported stack for Wave 1 bootstrap: {profile.stack}")
-    cmd = list(profile.test_command) if profile.test_command else ["pytest", "-q"]
+    """Render the Dockerfile for a profiled repository (python, node, or cpp)."""
+    spec = _STACK_TEMPLATES.get(profile.stack)
+    if spec is None:
+        raise BootstrapError(f"unsupported stack for env bootstrap: {profile.stack}")
+    template, default_cmd = spec
+    cmd = list(profile.test_command) if profile.test_command else default_cmd
     return render_template(
-        "dockerfiles/python.Dockerfile.j2",
+        template,
         python_version=profile.python_version,
+        node_version=profile.node_version,
+        package_manager=profile.package_manager,
         install_commands=profile.install_commands,
         test_command_json=json.dumps(cmd),
     )

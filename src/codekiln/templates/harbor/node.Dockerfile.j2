@@ -1,0 +1,21 @@
+FROM node:{{ node_version }}-slim
+
+ENV CI=true
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git ca-certificates python3 \
+    && rm -rf /var/lib/apt/lists/* \
+    && corepack enable
+
+WORKDIR /app
+RUN git clone --quiet {{ repo_url }} . \
+    && git checkout --quiet {{ base_commit }} \
+    && rm -rf .git \
+    && git init --quiet \
+    && git add -A \
+    && git -c user.name=codekiln -c user.email=codekiln@localhost commit --quiet -m "base {{ base_commit }}" \
+    && if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile; \
+       elif [ -f yarn.lock ]; then yarn install --frozen-lockfile; \
+       elif [ -f package-lock.json ]; then npm ci; \
+       else npm install; fi
+
