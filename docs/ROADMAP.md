@@ -64,6 +64,8 @@ Rule: agents propose, code decides. Every pass/fail stays in the gates, probes, 
 - [x] **[L]** `codekiln doctor`, one-line install for macOS/Linux/PowerShell/cmd, 3-command judge quickstart (#93)
 - [x] **[L]** `codekiln mcp`: MCP server so editor agents drive plan / integrity / Harbor gate (#95)
 
+- [x] **[L]** `codekiln solve`: host-side solver, measured solve rates with the key kept on the host (code and tests; real numbers need a key and Docker)
+
 ## Wave 3: production (post-hackathon)
 
 - **[H]** React HITL portal + **[L]** FastAPI backend (OIDC/RBAC)
