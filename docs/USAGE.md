@@ -1,6 +1,7 @@
 # Operator guide
 
 How to run CodeKiln day to day. Install steps are in the README (Get started).
+For publishing a new version, see the [release guide](RELEASING.md).
 
 ## First run
 
