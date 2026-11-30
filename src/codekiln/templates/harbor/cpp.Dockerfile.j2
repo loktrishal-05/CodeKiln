@@ -1,0 +1,16 @@
+FROM debian:trixie-slim
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends cmake g++ make git ca-certificates python3 \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+RUN git clone --quiet {{ repo_url }} . \
+    && git checkout --quiet {{ base_commit }} \
+    && rm -rf .git \
+    && git init --quiet \
+    && git add -A \
+    && git -c user.name=codekiln -c user.email=codekiln@localhost commit --quiet -m "base {{ base_commit }}" \
+    && cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
+    && cmake --build build -j2
+

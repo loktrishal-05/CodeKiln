@@ -1,0 +1,29 @@
+FROM node:{{ node_version }}-slim
+
+ENV CI=true \
+    NPM_CONFIG_UPDATE_NOTIFIER=false \
+    NPM_CONFIG_FUND=false
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 10001 codekiln \
+    && useradd --uid 10001 --gid 10001 --create-home --shell /bin/bash codekiln
+
+WORKDIR /workspace
+COPY --chown=codekiln:codekiln . /workspace
+
+{% if package_manager in ("pnpm", "yarn") %}
+RUN corepack enable
+{% endif %}
+
+USER codekiln
+
+{% for cmd in install_commands %}
+{% if cmd != "corepack enable" %}
+RUN {{ cmd }}
+{% endif %}
+{% endfor %}
+
+CMD {{ test_command_json }}
+

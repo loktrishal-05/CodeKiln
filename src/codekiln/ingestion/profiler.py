@@ -1,24 +1,29 @@
-"""Static repository profiler: detect stack, Python version, packaging, and test runner.
+"""Static repository profiler: detect stack, versions, packaging, and test runner.
 
 Trust boundary 1 (docs/SPEC.md): only static file inspection is performed; nothing from the
-target repository is imported or executed.
+target repository is imported or executed. Supports Python (pytest), Node/TypeScript (vitest),
+and C++ (CMake/CTest).
 """
+import json
 import re
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-Stack = Literal["python", "node", "unknown"]
-PackageManager = Literal["uv", "poetry", "pip", "none"]
-TestRunner = Literal["pytest", "unittest", "unknown"]
+Stack = Literal["python", "node", "cpp", "unknown"]
+PackageManager = Literal["uv", "poetry", "pip", "pnpm", "npm", "yarn", "cmake", "none"]
+TestRunner = Literal["pytest", "unittest", "vitest", "ctest", "unknown"]
 
 SUPPORTED_PYTHON_VERSIONS = ("3.10", "3.11", "3.12", "3.13")
+SUPPORTED_NODE_VERSIONS = ("20", "22")
 DEFAULT_PYTHON_VERSION = "3.12"
+DEFAULT_NODE_VERSION = "22"
 _MAX_MANIFEST_BYTES = 2 * 1024 * 1024
 _SAFE_EXTRA_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 _SAFE_RELPATH_RE = re.compile(r"^[A-Za-z0-9_./-]+$")
 _PY_VER_RE = re.compile(r"3\.(\d+)")
+_NODE_VER_RE = re.compile(r"\b(20|22)\b")
 _DEV_EXTRAS = ("dev", "test", "tests", "testing")
 _REQ_CANDIDATES = (
     "requirements.txt",
@@ -45,6 +50,7 @@ class RepoProfile:
     install_commands: tuple[str, ...]
     dependency_files: tuple[str, ...]
     extras: tuple[str, ...] = ()
+    node_version: str = DEFAULT_NODE_VERSION
 
 
 def _safe_read_text(root: Path, rel_path: str) -> str | None:
@@ -62,12 +68,12 @@ def _safe_read_text(root: Path, rel_path: str) -> str | None:
     return resolved.read_text(encoding="utf-8", errors="replace")
 
 
-def _has_files(root: Path, suffix: str) -> bool:
-    for p in root.rglob(f"*{suffix}"):
+def _has_files(root: Path, *suffixes: str) -> bool:
+    for p in root.rglob("*"):
         rel_parts = p.relative_to(root).parts
         if any(part in _SKIP_DIRS or part.startswith(".") for part in rel_parts[:-1]):
             continue
-        if p.is_file():
+        if p.is_file() and p.suffix in suffixes:
             return True
     return False
 
@@ -104,6 +110,21 @@ def _pick_python_version(spec: str | None) -> str:
         if ver in SUPPORTED_PYTHON_VERSIONS:
             return ver
     return DEFAULT_PYTHON_VERSION
+
+
+def _pick_node_version(root: Path, pkg: dict[str, object]) -> str:
+    for fname in (".nvmrc", ".node-version"):
+        raw = _safe_read_text(root, fname)
+        if raw and (m := _NODE_VER_RE.search(raw)):
+            return m.group(1)
+    engines = pkg.get("engines")
+    if (
+        isinstance(engines, dict)
+        and isinstance(node_spec := engines.get("node"), str)
+        and (m := _NODE_VER_RE.search(node_spec))
+    ):
+        return m.group(1)
+    return DEFAULT_NODE_VERSION
 
 
 def _detect_python_version(root: Path, pyproject: dict[str, object]) -> str:
@@ -158,6 +179,90 @@ def _pyproject_mentions_pytest(pyproject: dict[str, object]) -> bool:
     return False
 
 
+def _profile_node(root: Path, pkg_raw: str) -> RepoProfile:
+    try:
+        parsed = json.loads(pkg_raw)
+    except json.JSONDecodeError as exc:
+        raise ProfileError(f"invalid package.json: {exc}") from exc
+    if not isinstance(parsed, dict):
+        raise ProfileError("package.json must be a JSON object")
+
+    dep_files = ["package.json"]
+    has_pnpm = _safe_read_text(root, "pnpm-lock.yaml") is not None
+    has_yarn = _safe_read_text(root, "yarn.lock") is not None
+    has_npm_lock = _safe_read_text(root, "package-lock.json") is not None
+
+    install_cmds: tuple[str, ...]
+    if has_pnpm:
+        dep_files.append("pnpm-lock.yaml")
+        pkg_mgr: PackageManager = "pnpm"
+        install_cmds = ("corepack enable", "pnpm install --frozen-lockfile")
+    elif has_yarn:
+        dep_files.append("yarn.lock")
+        pkg_mgr = "yarn"
+        install_cmds = ("corepack enable", "yarn install --frozen-lockfile")
+    elif has_npm_lock:
+        dep_files.append("package-lock.json")
+        pkg_mgr = "npm"
+        install_cmds = ("npm ci",)
+    else:
+        pkg_mgr = "npm"
+        install_cmds = ("npm install",)
+
+    deps_all: dict[str, object] = {}
+    for key in ("dependencies", "devDependencies"):
+        sec = parsed.get(key)
+        if isinstance(sec, dict):
+            deps_all.update(sec)
+    scripts = parsed.get("scripts")
+    script_test = scripts.get("test", "") if isinstance(scripts, dict) else ""
+    has_vitest_cfg = any(
+        _safe_read_text(root, f"vitest.config.{ext}") is not None for ext in ("ts", "mts", "js", "mjs")
+    )
+    uses_vitest = "vitest" in deps_all or "vitest" in str(script_test).lower() or has_vitest_cfg
+    runner: TestRunner = "vitest" if uses_vitest else "unknown"
+    test_cmd: tuple[str, ...] = ("npx", "vitest", "run") if uses_vitest else ()
+
+    return RepoProfile(
+        stack="node",
+        python_version=DEFAULT_PYTHON_VERSION,
+        package_manager=pkg_mgr,
+        test_runner=runner,
+        test_command=test_cmd,
+        install_commands=install_cmds,
+        dependency_files=tuple(dep_files),
+        node_version=_pick_node_version(root, parsed),
+    )
+
+
+def _profile_cpp(root: Path, cmake_raw: str) -> RepoProfile:
+    low = cmake_raw.lower()
+    uses_ctest = (
+        "enable_testing" in low
+        or "include(ctest)" in low
+        or "add_test(" in low
+        or (root / "test").is_dir()
+        or (root / "tests").is_dir()
+    )
+    runner: TestRunner = "ctest" if uses_ctest else "unknown"
+    install_cmds = (
+        "cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON",
+        "cmake --build build -j2",
+    )
+    test_cmd: tuple[str, ...] = (
+        ("ctest", "--test-dir", "build", "--output-on-failure") if uses_ctest else ()
+    )
+    return RepoProfile(
+        stack="cpp",
+        python_version=DEFAULT_PYTHON_VERSION,
+        package_manager="cmake",
+        test_runner=runner,
+        test_command=test_cmd,
+        install_commands=install_cmds,
+        dependency_files=("CMakeLists.txt",),
+    )
+
+
 def profile_repo(root: Path) -> RepoProfile:
     """Statically inspect ROOT and return a validated RepoProfile."""
     if not root.exists() or not root.is_dir():
@@ -180,7 +285,8 @@ def profile_repo(root: Path) -> RepoProfile:
     ]
     has_uv_lock = _safe_read_text(root, "uv.lock") is not None
     has_poetry_lock = _safe_read_text(root, "poetry.lock") is not None
-    has_package_json = _safe_read_text(root, "package.json") is not None
+    pkg_json_raw = _safe_read_text(root, "package.json")
+    cmake_raw = _safe_read_text(root, "CMakeLists.txt")
 
     is_python = bool(
         pyproject_raw is not None
@@ -190,16 +296,12 @@ def profile_repo(root: Path) -> RepoProfile:
         or _has_files(root, ".py")
     )
     if not is_python:
-        if has_package_json:
-            return RepoProfile(
-                stack="node",
-                python_version=DEFAULT_PYTHON_VERSION,
-                package_manager="none",
-                test_runner="unknown",
-                test_command=(),
-                install_commands=(),
-                dependency_files=("package.json",),
-            )
+        if pkg_json_raw is not None:
+            return _profile_node(root, pkg_json_raw)
+        if cmake_raw is not None and _has_files(root, ".cpp", ".cc", ".cxx", ".h", ".hpp"):
+            return _profile_cpp(root, cmake_raw)
+        if cmake_raw is not None:
+            return _profile_cpp(root, cmake_raw)
         return RepoProfile(
             stack="unknown",
             python_version=DEFAULT_PYTHON_VERSION,

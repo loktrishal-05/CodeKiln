@@ -66,4 +66,4 @@ Rule: agents propose, code decides. Every pass/fail stays in the gates, probes, 
 - **[S]** Adaptive validation agent, memorization monitor
 - **[L]** Live PR-to-benchmark loop (#54)
 - **[L]** Bring-your-own-repo mode: private, contamination-free evals for a team's own codebase (#52)
-- **[C]** zod (vitest) / jsoncpp (ctest) adapters + cloud sandbox fleet (#53)
+- [x] **[C]** zod (vitest) / jsoncpp (ctest) adapters + cloud sandbox fleet (#53)

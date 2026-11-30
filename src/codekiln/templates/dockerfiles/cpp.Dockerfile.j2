@@ -1,0 +1,19 @@
+FROM debian:trixie-slim
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends cmake g++ make git ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 10001 codekiln \
+    && useradd --uid 10001 --gid 10001 --create-home --shell /bin/bash codekiln
+
+WORKDIR /workspace
+COPY --chown=codekiln:codekiln . /workspace
+
+USER codekiln
+
+{% for cmd in install_commands %}
+RUN {{ cmd }}
+{% endfor %}
+
+CMD {{ test_command_json }}
+

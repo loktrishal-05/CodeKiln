@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     sandbox_memory: str = "4g"
     sandbox_cpus: int = 2
     sandbox_timeout_s: int = 120
+    sandbox_backend: str = "docker"
     flake_runs: int = 3
     mutant_kill_threshold: float = 0.8
     billing_ledger: str = "billing_ledger.csv"
