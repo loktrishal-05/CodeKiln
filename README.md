@@ -297,7 +297,7 @@ flowchart TB
 | [Harshavardhan K](https://github.com/Harsha-code-per) | Reports, dashboard, submission assets |
 | [Cholan Abhaynadh Kinnera](https://github.com/Cholan-kinnera) | Sandbox, Harbor runner, packaging, CI, red team, isolated verifier |
 
-**Docs:** [Technical notes](docs/TECHNICAL.md) (design, measurements, manual-fix log) &middot; [SPEC](docs/SPEC.md) &middot; [ROADMAP](docs/ROADMAP.md) &middot; [CONTRIBUTING](CONTRIBUTING.md) &middot; [Samples](samples/README.md)
+**Docs:** [Operator guide](docs/USAGE.md) &middot; [Technical notes](docs/TECHNICAL.md) (design, measurements, manual-fix log) &middot; [SPEC](docs/SPEC.md) &middot; [ROADMAP](docs/ROADMAP.md) &middot; [CONTRIBUTING](CONTRIBUTING.md) &middot; [Samples](samples/README.md)
 
 ## For contributors
 
