@@ -106,7 +106,7 @@ def portal(
     try:
         import uvicorn
 
-        from codekiln.portal import MIN_TOKEN, create_app
+        from codekiln.portal import create_app
     except ImportError as e:  # fastapi and uvicorn are an optional extra
         typer.echo('Portal support is not installed: pip install "codekiln[portal]"', err=True)
         raise typer.Exit(2) from e
@@ -115,11 +115,12 @@ def portal(
         app_ = create_app(db or Path(settings.db_path), token, ledger_csv or Path(settings.billing_ledger),
                           settings.max_budget_usd)
     except ValueError as e:
-        typer.echo(f"{e}. Set CODEKILN_PORTAL_TOKEN (at least {MIN_TOKEN} characters).", err=True)
+        typer.echo(str(e), err=True)
         raise typer.Exit(2) from e
     if host not in ("127.0.0.1", "localhost", "::1"):
         typer.echo(f"warning: {host} is not loopback; put TLS in front of the portal", err=True)
-    uvicorn.run(app_, host=host, port=port, log_level="info")
+    # Uvicorn access logs include query strings, including OIDC callback codes.
+    uvicorn.run(app_, host=host, port=port, log_level="info", access_log=not app_.state.oidc_enabled)
 
 
 @portal_user_app.command("add")

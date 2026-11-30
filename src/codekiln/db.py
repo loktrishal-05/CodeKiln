@@ -32,6 +32,13 @@ CREATE TABLE IF NOT EXISTS portal_users (
   id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL,
   role TEXT NOT NULL CHECK (role IN ('admin','user')), token_sha256 TEXT UNIQUE NOT NULL,
   created_at TEXT, revoked_at TEXT);
+CREATE TABLE IF NOT EXISTS portal_sessions (
+  token_sha256 TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('admin','user')),
+  created_at TEXT NOT NULL, expires_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS portal_oidc_attempts (
+  state TEXT PRIMARY KEY NOT NULL, nonce TEXT NOT NULL, verifier TEXT NOT NULL,
+  expires_at TEXT NOT NULL);
 """
 
 

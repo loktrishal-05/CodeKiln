@@ -1,7 +1,7 @@
 """Queue worker: runs one `codekiln factory` per job, as a child process, one job at a time.
 
 The child is the normal CLI, so a job behaves exactly like the same command typed by hand (same gates, same
-budget breaker, same resume). The portal's token is removed from the child's environment.
+budget breaker, same resume). Portal credentials are removed from the child's environment.
 """
 import os
 import re
@@ -29,7 +29,8 @@ def build_cmd(job: dict[str, Any], db: Path) -> list[str]:
 
 
 def child_env() -> dict[str, str]:
-    return {k: v for k, v in os.environ.items() if k != "CODEKILN_PORTAL_TOKEN"}
+    return {k: v for k, v in os.environ.items()
+            if k not in {"CODEKILN_PORTAL_TOKEN", "CODEKILN_OIDC_CLIENT_SECRET"}}
 
 
 def run_subprocess(cmd: list[str], env: dict[str, str], timeout_s: int) -> tuple[int, str]:

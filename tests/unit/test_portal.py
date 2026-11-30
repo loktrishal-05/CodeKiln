@@ -58,6 +58,7 @@ def test_enqueue_validates_and_lists(tmp_path: Path) -> None:
 def test_login_cookie_unlocks_the_page_and_escapes_output(tmp_path: Path) -> None:
     c = _client(tmp_path)
     assert c.get("/").status_code == 401 and "Sign in" in c.get("/").text
+    assert "Sign in with SSO" not in c.get("/").text
     assert c.post("/login", json={"token": "nope"}).status_code == 401
     assert c.post("/login", json={"token": TOKEN}).status_code == 200
     # an https URL can still carry markup characters; the page must show them as text
