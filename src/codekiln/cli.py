@@ -1,5 +1,6 @@
 import json
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Annotated, Protocol
 
@@ -1046,6 +1047,51 @@ def package(
                 (str(placed), candidate_id),
             )
     typer.echo(f"{placed} -> PACKAGED (manifest {manifest[:12]})")
+
+
+@contextmanager
+def _storage_errors(operation: str) -> Iterator[None]:
+    from codekiln.storage import StorageError
+
+    try:
+        yield
+    except StorageError as e:
+        typer.echo(f"{operation}: {e}", err=True)
+        raise typer.Exit(2) from None
+    # SDK errors can contain request details supplied by the endpoint.
+    except Exception as e:  # noqa: BLE001
+        typer.echo(f"{operation} failed ({type(e).__name__})", err=True)
+        raise typer.Exit(2) from None
+
+
+@app.command()
+def publish(
+    packages: list[Path],
+    to: Annotated[str, typer.Option("--to")],
+    endpoint_url: str | None = None,
+) -> None:
+    """Publish sealed task packages to an S3-compatible bucket."""
+    from codekiln.storage import open_s3, upload_package
+
+    with _storage_errors("publish"):
+        store = open_s3(to, endpoint_url)
+        for package in packages:
+            upload_package(store, package)
+            typer.echo(f"Published {package.name}")
+
+
+@app.command()
+def fetch(
+    name: str,
+    source: Annotated[str, typer.Option("--from")],
+    dest: Annotated[Path, typer.Option()],
+) -> None:
+    """Fetch and verify a sealed task package from an S3-compatible bucket."""
+    from codekiln.storage import download_package, open_s3
+
+    with _storage_errors("fetch"):
+        download_package(open_s3(source), name, dest)
+        typer.echo(f"Fetched {name} to {dest}")
 
 
 @app.command()
