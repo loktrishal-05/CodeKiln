@@ -392,6 +392,68 @@ def ideate(
         raise typer.Exit(1)
 
 
+@app.command()
+def solve(
+    packages: list[Path],
+    attempts: int = typer.Option(3, min=1),
+    model: str | None = None,
+    base_url: str | None = None,
+    out: Path = Path("solve_report.json"),
+    work: Path = Path("runs/solve"),
+    workdir: Path = Path("workspaces"),
+    max_budget_usd: float | None = None,
+    ledger_csv: Path | None = None,
+) -> None:
+    """Measure a model's solve rate on PACKAGES with the key kept on the host.
+
+    The model sees only instruction.md and the repo at the base commit; the hardened verifier container
+    grades its diff. Needs Docker. One-shot, so the rate is a lower bound on what an agent would score.
+    """
+    from codekiln.billing.ledger import BillingLedger, Budget, BudgetExceeded, Pricing
+    from codekiln.evaluation.host_solver import Grade, LLMSolver, solve_package
+    from codekiln.pipeline import checkout_for_package
+    from codekiln.synthesis.llm_router import ModelConfig, RouterError, http_post
+    from codekiln.validation.verifier_sandbox import verify_in_separate_container
+
+    settings = Settings()
+    try:
+        config = ModelConfig(base_url=base_url or settings.llm_base_url, api_key=settings.llm_api_key,
+                             model=model or settings.llm_model)
+    except RouterError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(2) from e
+    pricing = Pricing(settings.llm_input_usd_per_1k, settings.llm_output_usd_per_1k)
+    bills = BillingLedger(ledger_csv or Path(settings.billing_ledger), pricing)
+    budget = Budget(bills, 0, settings.max_budget_usd if max_budget_usd is None else max_budget_usd,
+                    config.model, pricing)
+    results, stopped = [], ""
+    for package in packages:
+        checkout = checkout_for_package(package, workdir)
+        if checkout is None:
+            typer.echo(f"{package.name}: cannot check out the base commit; skipped", err=True)
+            continue
+
+        def grade(diff: str, w: Path, package: Path = package) -> Grade:
+            r = verify_in_separate_container(package, diff, w)
+            return Grade(r.reward, r.diff_allowed)
+
+        try:
+            budget.guard()
+            res = solve_package(package, config.model,
+                                LLMSolver(config, checkout, budget.meter_post(http_post)), grade, work, attempts)
+        except BudgetExceeded as e:
+            stopped = str(e)
+            break
+        results.append(res.to_dict())
+        typer.echo(f"{package.name}: {res.passed}/{len(res.attempts)} solved by {config.model}")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8", newline="\n")
+    typer.echo(f"-> {out}; ${bills.spent(0):.4f} spent")
+    if stopped:
+        typer.echo(f"stopped: {stopped}", err=True)
+        raise typer.Exit(1)
+
+
 @app.command(name="test-critic")
 def test_critic(
     package: Path,
