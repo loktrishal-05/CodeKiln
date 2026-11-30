@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO="https://github.com/pallets/click"
-COMMIT="cf19179e8e2fd54c601378cec9e0d21bb12b6fb1"  # click 8.5.1: the pinned base commit every task is built on
+CLICK="https://github.com/pallets/click"
+CLICK_851="cf19179e8e2fd54c601378cec9e0d21bb12b6fb1"  # click 8.5.1: the pinned base commit every task is built on
+REPO="$CLICK"
+COMMIT=""
 SLOTS=8  # a real run packaged 5 of 8; spare slots absorb gate rejections on the way to 5 packages
 RUNS=3
 MAX_BUDGET_USD="5.00"
@@ -20,7 +22,7 @@ mutation probes, evidence-based repair of rejected candidates, scrub, package.
 
 Options:
   --repo URL_OR_PATH      Target git URL, dir, or zip (default: https://github.com/pallets/click)
-  --commit SHA            Pin the base commit (default: click 8.5.1, cf19179e8e2f...)
+  --commit SHA            Pin the base commit (default: click 8.5.1 for click, else the repo's HEAD)
   --slots N               Number of candidate task slots (default: 8)
   --runs N                3-state gate repeat count (default: 3)
   --max-budget-usd USD    Hard LLM budget breaker in USD (default: 5.00)
@@ -45,6 +47,9 @@ while [[ $# -gt 0 ]]; do
     *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
   esac
 done
+
+[[ -z "$COMMIT" && "$REPO" == "$CLICK" ]] && COMMIT="$CLICK_851"
+PIN=(); [[ -n "$COMMIT" ]] && PIN=(--commit "$COMMIT")
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PYTHON_BIN="${PYTHON_BIN:-}"
@@ -93,7 +98,7 @@ print(row[0] if row and row[0] is not None else "")
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
   echo "==> Ingest & plan only ($REPO, slots=$SLOTS)"
-  "$CODEKILN_BIN" run "$REPO" --slots "$SLOTS" --max-budget-usd "$MAX_BUDGET_USD" --workdir "$WORKSPACES_DIR"
+  "$CODEKILN_BIN" run "$REPO" "${PIN[@]}" --slots "$SLOTS" --max-budget-usd "$MAX_BUDGET_USD" --workdir "$WORKSPACES_DIR"
   RUN_ID="$(latest_run_id)"
   if [[ -z "$RUN_ID" ]]; then
     echo "error: no factory_runs row created in $DB_PATH" >&2
@@ -119,11 +124,11 @@ if not Settings().llm_api_key:
     sys.exit(2)
 '
 
-echo "==> [1/3] Factory: plan, synthesize, gate, probe, repair, package ($REPO @ ${COMMIT:0:12}, slots=$SLOTS, budget=\$$MAX_BUDGET_USD)"
+echo "==> [1/3] Factory: plan, synthesize, gate, probe, repair, package ($REPO @ ${COMMIT:-HEAD}, slots=$SLOTS, budget=\$$MAX_BUDGET_USD)"
 # factory exits 1 when any candidate was rejected, which is normal (5 of 8 packaged in a real run);
 # success is judged by what was packaged, below.
 "$CODEKILN_BIN" factory "$REPO" \
-  --commit "$COMMIT" --slots "$SLOTS" --runs "$RUNS" \
+  "${PIN[@]}" --slots "$SLOTS" --runs "$RUNS" \
   --workdir "$WORKSPACES_DIR" --work "$WORK_DIR" --dest "$PACKAGES_DIR" \
   --db "$DB_PATH" --model "$MODEL" --max-budget-usd "$MAX_BUDGET_USD" --ledger-csv "$LEDGER_CSV" || true
 

@@ -11,6 +11,7 @@ RUN apt-get update \
         ca-certificates \
         docker-buildx \
         docker-cli \
+        docker-compose \
         git \
         sqlite3 \
     && rm -rf /var/lib/apt/lists/* \

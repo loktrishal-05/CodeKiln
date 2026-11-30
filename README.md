@@ -296,6 +296,18 @@ scripts/demo_run.sh --dry-run        # ingest and plan only, no key or Docker
 | `matrix` / `report` | Cross-task variation matrix / offline dashboard |
 | `test-critic` / `blind-panel` / `calibrate` | Extra validation and difficulty calibration |
 
+**In Docker (no local Python):** the root `Dockerfile` carries CodeKiln, Harbor 0.25 and the Docker CLI with
+compose. Harbor starts the task containers on the host's Docker, so mount the socket and mount the work folder
+at the *same path* (Harbor hands host paths to Docker); `--user` keeps the output owned by you.
+
+```bash
+docker build -t codekiln .
+D="docker run --rm -it --user $(id -u):$(id -g) -e HOME=/tmp --group-add $(stat -c %g /var/run/docker.sock) \
+   -v /var/run/docker.sock:/var/run/docker.sock -v $PWD:$PWD -w $PWD"
+$D --entrypoint harbor codekiln run -p samples/click-parse-bool -a oracle -k 1 -o runs/judge -y   # reward 1.0
+$D --env-file .env --entrypoint /opt/codekiln/scripts/demo_run.sh codekiln                       # full run
+```
+
 Run `codekiln --help` for every command. On Windows, re-run `pip install -e ".[dev]"` after each `git pull`.
 
 ## Limitations
@@ -303,7 +315,7 @@ Run `codekiln --help` for every command. On Windows, re-run `pip install -e ".[d
 - All five packages are difficulty **L2**; the planned L1 and L3 candidates did not survive the gates.
 - One repository so far. The planner and mutation operators are Python-specific.
 - Not yet measured: real-model solve rates (the blind panel and multi-model eval run named agents inside containers, which would need provider keys there) and the ideator's yield against the single writer.
-- `scripts/demo_run.sh` drives the same `factory` command that produced the shipped packages but has not been re-run end to end. No license file has been added yet.
+- `scripts/demo_run.sh` drives the same `factory` command that produced the shipped packages. Checked in the Docker image on Nov 30: `--dry-run`, and Harbor `nop` 0.0 / `oracle` 1.0 on a sample; a full model-driven run in the image needs a key and has not been repeated. No license file has been added yet.
 
 ## Team and documentation
 
