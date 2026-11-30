@@ -4,6 +4,7 @@ Reads the SQLite ledger for RUN_ID, plus (optional) the packaged tasks dir and t
 `variation_matrix.json`. Everything shown traces back to a file or a ledger row. Repo-derived text
 (instructions, rejection reasons) is untrusted, so every value goes through html.escape.
 """
+import csv
 import itertools
 import json
 import sqlite3
@@ -241,6 +242,97 @@ def _graveyard(cands: list[dict[str, Any]]) -> str:
     return f'<ul class="graveyard">{items}</ul>'
 
 
+def _load(p: Path) -> dict[str, Any]:
+    try:
+        return _mapping(json.loads(p.read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return {}
+
+
+def _verdict(ok: bool, yes: str, no: str) -> str:
+    return f'<span class="ok">{yes}</span>' if ok else f'<span class="bad">{no}</span>'
+
+
+def _probe_list(probes: list[Any], good: str, bad: str, pass_key: str = "killed", invert: bool = False) -> str:
+    items = "".join(
+        f"<li><code>{_e(x.get('name'))}</code> reward {_fmt(x.get('reward'))}: "
+        f"{_verdict(bool(x.get(pass_key)) != invert, good, bad)}"
+        + (f' <span class="path">{_e(x["reason"])}</span>' if x.get("reason") else "") + "</li>"
+        for x in probes if isinstance(x, dict))
+    return f'<ul class="probes">{items}</ul>'
+
+
+def _trace_steps(d: Path, cand: dict[str, Any], decisions: list[dict[str, Any]],
+                 bills: list[dict[str, str]]) -> list[tuple[str, str, str]]:
+    """(agent, who decides, what happened) in pipeline order, each read from a file or ledger row."""
+    p, root = _package(d), d.parent
+    steps: list[tuple[str, str, str]] = []
+    cid = str(cand.get("id", ""))
+    calls = [b for b in bills if b.get("event") == "LLM_DEBIT" and b.get("candidate_id") == cid]
+    spend = (f"{len(calls)} model call(s), {sum(int(b.get('tokens_in') or 0) for b in calls):,} tokens in, "
+             f"{sum(int(b.get('tokens_out') or 0) for b in calls):,} out, "
+             f"${sum(float(b.get('amount_usd') or 0) for b in calls):.4f}. ") if calls else ""
+    repairs = cand.get("repairs")
+    steps.append(("Writer", "model proposes",
+                  (f"<code>{_e(p['receipt'].get('model', 'unknown model'))}</code> wrote the spec, tests and edits. "
+                  f"{spend}{'' if repairs is None else f'{_e(repairs)} evidence-based repair(s) used.'}")))
+    picked = [x for x in decisions if str(x.get("candidate_id")) == cid]
+    if picked:
+        srcs = {s: sum(x.get("source") == s for x in picked) for s in ("agent", "default", "fallback")}
+        steps.append(("Orchestrator", "model orders, code allows",
+                      f"{len(picked)} stage(s) run: " + ", ".join(f"{n} picked by {s}" for s, n in srcs.items() if n)
+                      + ". " + "; ".join(_e(x["note"]) for x in picked if x.get("note"))))
+    m = p["metrics"]
+    if m["nop_rewards"] or m["oracle_rewards"]:
+        nop, ora = m["nop_rewards"] or [], m["oracle_rewards"] or []
+        steps.append(("Harbor gate", "execution decides",
+                      f"no change (nop): {' '.join(map(_fmt, nop)) or '-'}; reference patch (oracle): "
+                      f"{' '.join(map(_fmt, ora)) or '-'}. "
+                      + _verdict(bool(nop and ora) and all(r == 0.0 for r in nop) and all(r == 1.0 for r in ora),
+                                 "passes the judges' check", "fails the judges' check")))
+    dossier = _load(d / "mutation_dossier.json")
+    if dossier.get("probes"):
+        steps.append(("Mutation probes", "execution decides",
+                      f"{100 * float(dossier.get('semantic_kill_rate') or 0):.0f}% killed "
+                      f"(bar {100 * float(dossier.get('threshold') or 0.8):.0f}%)."
+                      + _probe_list(dossier["probes"], "killed", "survived")))
+    critic = _load(root / "agents" / f"critic_{d.name}.json")
+    if critic.get("alternatives"):
+        steps.append(("Test critic", "model proposes, Harbor scores",
+                      "A second correct implementation, written by a model, run against the tests."
+                      + _probe_list(critic["alternatives"], "accepted", "rejected", "passed")))
+    adv = [x for x in _load(root / "agents" / f"adv_{d.name}.json").get("probes") or []
+           if isinstance(x, dict) and x.get("kind") == "adversarial"]
+    if adv:
+        steps.append(("Adversarial mutants", "model proposes, Harbor scores",
+                      "Plausible but wrong implementations, written by a model to slip past the tests."
+                      + _probe_list(adv, "killed", "survived (test gap or equivalent)")))
+    red = _load(root / "red_team" / f"{d.name}.json")
+    if red.get("attacks"):
+        steps.append(("Red team", "execution decides",
+                      "Cheat attempts run as real Harbor trials; each must score 0."
+                      + _probe_list(red["attacks"], "blocked", "SCORED: the package can be cheated", "scored",
+                                    invert=True)))
+    return steps
+
+
+def _trace(root: Path | None, cands: list[dict[str, Any]], decisions: list[dict[str, Any]],
+           bills: list[dict[str, str]]) -> str:
+    dirs = sorted(d for d in root.iterdir() if (d / "task.toml").exists()) if root else []
+    if not dirs:
+        return _empty("No packaged tasks found.", "codekiln run <repo>")
+    by_name = {Path(c["package_path"]).name: c for c in cands if c.get("package_path")}
+    out = ""
+    for d in dirs:
+        steps = _trace_steps(d, by_name.get(d.name, {}), decisions, bills)
+        items = "".join(f'<li><p class="step"><strong>{a}</strong> <span class="who">{w}</span></p>{what}</li>'
+                        for a, w, what in steps)
+        out += (f'<details class="trace"><summary>{_e(d.name)} <span class="who">{len(steps)} steps</span></summary>'
+                f'<ol class="steps">{items}</ol></details>')
+    return out + ('<p class="path">Steps are in pipeline order. "Model proposes" steps can only suggest; '
+                  "a step marked \"execution decides\" is a Harbor trial or a code gate.</p>")
+
+
 def _models(evals: list[dict[str, Any]]) -> str:
     if not evals:
         return _empty("No model has attempted these tasks yet.", "codekiln eval <package> <model>")
@@ -257,13 +349,18 @@ def _models(evals: list[dict[str, Any]]) -> str:
 
 
 def build_report(
-    con: sqlite3.Connection, run_id: int, packages: Path | None = None, matrix: Path | None = None
+    con: sqlite3.Connection, run_id: int, packages: Path | None = None, matrix: Path | None = None,
+    decisions: Path | None = None, billing: Path | None = None,
 ) -> str:
     run = _rows(con, "SELECT r.*, p.url, p.base_commit FROM factory_runs r "
                      "JOIN repositories p ON p.id = r.repo_id WHERE r.id = ?", run_id)
     if not run:
         raise ValueError(f"run {run_id} not found in the ledger")
-    cands = _rows(con, "SELECT * FROM task_candidates WHERE run_id = ? ORDER BY id", run_id)
+    cands = _rows(con, "SELECT c.*, p.package_path, p.repairs FROM task_candidates c LEFT JOIN task_plans p"
+                       " ON p.candidate_id = c.id WHERE c.run_id = ? ORDER BY c.id", run_id)
+    picked = json.loads(decisions.read_text(encoding="utf-8")) if decisions and decisions.exists() else []
+    rows = csv.DictReader(billing.read_text(encoding="utf-8").splitlines()) if billing and billing.exists() else []
+    bills = [r for r in rows if r.get("run_id") == str(run_id)]
     evals = _rows(con, "SELECT e.* FROM eval_runs e JOIN task_candidates c ON c.id = e.candidate_id "
                        "WHERE c.run_id = ?", run_id)
     m = json.loads(matrix.read_text(encoding="utf-8")) if matrix and matrix.exists() else None
@@ -283,6 +380,8 @@ def build_report(
         f"{_packages(packages)}</section>"
         f'<section aria-labelledby="h-check"><h2 id="h-check">Is each task valid?</h2>'
         f"{_checklist(packages)}</section>"
+        f'<section aria-labelledby="h-trace"><h2 id="h-trace">What each agent did</h2>'
+        f"{_trace(packages, cands, picked, bills)}</section>"
         f'<section aria-labelledby="h-dead"><h2 id="h-dead">Rejected candidates</h2>'
         f"{_graveyard(cands)}</section>"
         f'<section aria-labelledby="h-models"><h2 id="h-models">How models did</h2>'

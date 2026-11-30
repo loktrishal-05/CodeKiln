@@ -16,6 +16,7 @@ Each folder is a Harbor task (`instruction.md`, `environment/`, `tests/`, `solut
 feature tests fail) and `samples/harbor_logs/<package>/oracle.json` (reference patch: reward 1.0, every test passes).
 
 Also checked independently:
+- Re-run on Nov 30 with Harbor 0.25 (`nop` and `oracle`, all five, no network): 0.0 and 1.0 again, 2434 of 2434 regression tests passing in every trial. `harbor_logs/` holds that run.
 - `codekiln verify-isolated` (hardened container): the reference patch scores 1.0, an empty diff 0.0.
 - `red_team/<package>.json`: four cheat attempts per package (edit the tests, read hidden files, hardcode, tamper with the verifier), run as real Harbor trials. All 20 scored 0.0, so no package is blocked.
 - `variation_matrix.json`: each package's tests run against every other package's reference solution. A perfect diagonal (1.0 on it, 0.0 off it): the five tasks ask for different behaviour.

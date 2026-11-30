@@ -38,7 +38,7 @@ The organizers' guide (summarised in `docs/SPEC.md` -> Official rules) changes f
 - [x] **[L]** Mergeability & blast-radius grader
 - [x] **[L]** L1/L2/L3 difficulty dial
 - [x] **[S]** Dry-run blind reader linter
-- [ ] **[H]** Static HTML replay viewer + rejected-candidates graveyard
+- [x] **[H]** Static HTML replay viewer + rejected-candidates graveyard (per-task agent trace in pipeline order, #50)
 - ~~**[H]** Cross-repo portability matrix~~ replaced by the cross-task oracle matrix (Wave 1)
 - [x] **[S]** Blind eval runner + `eval_receipt.json`; **[H]** leaderboard view (2+ frontier models)
 
@@ -56,7 +56,7 @@ Rule: agents propose, code decides. Every pass/fail stays in the gates, probes, 
 - [x] **[S]** Blind solver panel + ambiguity report (#47)
 - [x] **[C]** Red-team run in Harbor: an agent tries to cheat each package (#48)
 - [x] **[C]** Separate verifier container (#49)
-- [ ] **[H]** Live agent trace view in the dashboard (#50)
+- [x] **[H]** Agent trace view in the dashboard (#50): steps, cost and decisions per task, rebuilt on every `codekiln report`
 - [x] **[H]** Agentic Benchmark Checklist report per package (#51)
 
 ## Wave 3: production (post-hackathon)

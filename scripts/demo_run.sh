@@ -153,6 +153,8 @@ echo "==> [3/3] Static HTML report -> $REPORT_HTML"
   --db "$DB_PATH" \
   --packages "$PACKAGES_DIR" \
   --matrix "$MATRIX_JSON" \
+  --decisions "$WORK_DIR/orchestrator_decisions.json" \
+  --ledger-csv "$LEDGER_CSV" \
   --out "$REPORT_HTML"
 
 echo "Done! Artifacts in $OUT_DIR (db=$DB_PATH, packages=$PACKAGES_DIR, report=$REPORT_HTML)"

@@ -129,3 +129,33 @@ def test_funnel_places_a_mutation_rejection_after_state_c_not_after_diversity() 
     assert reached("state b f2p fail") == "3"  # all three passed State B
     assert reached("state c all pass") == "2"  # the State C rejection did not; the mutation one did
     assert reached("packaged") == "1"
+
+
+def test_agent_trace_reads_evidence_files(tmp_path: Path) -> None:
+    _package(tmp_path / "pk")
+    name = "env-prefix-options"
+    (tmp_path / "pk" / name / "mutation_dossier.json").write_text(json.dumps(
+        {"semantic_kill_rate": 0.8, "threshold": 0.8,
+         "probes": [{"name": "stub", "kind": "stub", "killed": True, "reward": 0.0},
+                    {"name": "flip-<lt>", "kind": "semantic", "killed": False, "reward": 1.0}]}))
+    (tmp_path / "pk" / "agents").mkdir()
+    (tmp_path / "pk" / "agents" / f"adv_{name}.json").write_text(json.dumps(
+        {"probes": [{"name": "adversarial-0", "kind": "adversarial", "killed": False, "reward": 1.0}]}))
+    (tmp_path / "pk" / "red_team").mkdir()
+    (tmp_path / "pk" / "red_team" / f"{name}.json").write_text(json.dumps(
+        {"attacks": [{"name": "hardcode", "scored": False, "reward": 0.0},
+                     {"name": "edit-tests", "scored": True, "reward": 1.0}]}))
+    con = _ledger(tmp_path)
+    con.execute("INSERT INTO task_plans (candidate_id, plan_json, package_path, repairs) VALUES (1, '{}', ?, 2)",
+                (f"/x/{name}",))
+    dec = tmp_path / "d.json"
+    dec.write_text(json.dumps([{"candidate_id": 1, "stage": "verify", "source": "fallback", "note": "bad index"},
+                               {"candidate_id": 1, "stage": "probe", "source": "agent", "note": ""}]))
+    bills = tmp_path / "b.csv"
+    bills.write_text("ts,run_id,candidate_id,event,amount_usd,model,tokens_in,tokens_out,reference\n"
+                     "t,1,1,LLM_DEBIT,0.01,m,1000,200,\nt,1,1,PREAUTH_HOLD,0.5,m,0,0,\nt,2,1,LLM_DEBIT,9,m,9,9,\n")
+    html = build_report(con, 1, tmp_path / "pk", None, dec, bills)
+    assert "What each agent did" in html and "1 model call(s), 1,000 tokens in, 200 out, $0.0100" in html
+    assert "2 evidence-based repair(s)" in html and "1 picked by agent, 1 picked by fallback" in html
+    assert "flip-&lt;lt&gt;" in html and "survived (test gap or equivalent)" in html
+    assert '<span class="ok">blocked</span>' in html and "SCORED: the package can be cheated" in html

@@ -134,6 +134,32 @@ Running them for real found three bugs that the unit tests could not (fixed in #
 - **Ideator:** 12 proposals (2 per slot on 6 fresh slots) on `qwen/qwen3.8-27b`, a *different, smaller* model than the main writer, so this is **not like-for-like and no yield comparison is made**. 5 proposals became complete specs that passed the writer's static gates (validate, RTM audit, blind reader, edits that apply). The deterministic critic kept 2 (`click-enum-param-type`, `click-completion-item-filter`) and dropped 3: one too similar to a kept proposal (Jaccard 0.82 > 0.50) and two that named none of the slot's planned symbols. The other 7 never produced a spec: the provider refused them (HTTP 429, request too large for the model's per-minute limit). The two kept specs are in `samples/agents/ideation.json`; none was run through Harbor. An earlier attempt on `gpt-oss-20b` dropped all 18 proposals (HTTP 413, then the missing checkout) and is what exposed the two bugs above.
 - **Not run, and why:** the blind solver panel (#47) and the multi-model `eval` run Harbor's named agents (`claude-code`, `codex`) *inside* the container, which needs those providers' keys passed in. That violates our rule that secrets never enter a container, and we hold no such keys, so there is no real-model solve-rate or ambiguity data. Doing it needs a deliberate exception (for example a throwaway, spend-capped key).
 
+## Harbor template, variation proof and reporting (Harshavardhan K)
+
+### Harbor task template (`packaging/harbor.py`, `templates/harbor/`)
+- `write_task` renders one Harbor 0.25 task dir (`schema_version = "1.4"`). Its inputs come from a model, so it validates them before writing anything: a full 40-hex base commit, an `https://` repo URL, `test_*.py` file names only (no path escape), at least one fail-to-pass id, every fail-to-pass id inside the feature test files, and no id in both lists.
+- `environment/Dockerfile`: `python:3.12-slim`, click cloned at the pinned commit, `.git` replaced by one orphan commit (no upstream history to mine), and an **editable** install, so the agent's patch is what the tests import.
+- `tests/test.sh` restores `tests/` from the orphan commit (an agent cannot edit the existing tests), copies in the hidden feature tests, and runs pytest with `--continue-on-collection-errors`. `tests/reward.py` (stdlib only) applies the official formula: any pass-to-pass test not passed gives 0.0, otherwise passed F2P / total F2P.
+
+### Cross-task oracle matrix (`evaluation/variation_matrix.py`, `codekiln matrix`)
+- Cell [i][j] is a Harbor oracle trial of task j's tests against task i's reference solution, built as a hybrid task dir and run in one Harbor job. A distinct set scores 1.0 on the diagonal and about 0.0 elsewhere; any off-diagonal cell at or above 0.5 is reported as an overlap, a diagonal below 1.0 as broken, and a missing trial as a crash. The command exits 1 unless the set is distinct.
+- Why execution and not text similarity: two instructions can read differently and ask for the same behaviour. The matrix measures behaviour.
+
+### Dashboard (`evaluation/report_builder.py`, `codekiln report`)
+- One self-contained HTML file: no JavaScript, no CDN, opens offline. Every value comes from the ledger, a package file or a Harbor result, and all repo-derived text is HTML-escaped (instructions and rejection reasons are untrusted).
+- Sections: where candidates stopped (one funnel row per drop), the matrix as a heatmap, the shipped tasks with nop/oracle rewards and kill rates, the validity checklist (#51), **what each agent did** (#50), the rejected candidates with their exact gate reasons, and model solve rates.
+- **Agent trace (#50):** for each package, the steps in pipeline order: the writer (model, repairs used, and with `--ledger-csv` its model calls, tokens and cost), the orchestrator's picks (with `--decisions`: how many came from the agent, the default order or a fallback, and why), the Harbor gate, every mutation probe, the test critic's alternative implementation, the adversarial mutants and the red-team attacks. Each step is labelled with who decides: a model only proposes; Harbor or a code gate decides.
+
+### Reuse and tools
+Stdlib only (`html`, `json`, `csv`, `tomllib`, `itertools`), plus the shared Jinja2 renderer for the Harbor templates. Harbor 0.25.x and Docker for the matrix. No model is called by any of these modules.
+
+### Manual-fix log (each found on real Harbor runs)
+- **Nov 28, non-editable install:** the profiler's `pip install .` froze a copy of click into site-packages, so the oracle patch was never imported and could not pass. The template uses `pip install -e .`.
+- **Nov 28, `less` missing:** 24 of click's own `test_echo_via_pager` tests fail in `python:3.12-slim` without a pager, which would zero every task (P2P). Installed in the image.
+- **Nov 28, collection error hid the regression suite:** before the feature exists its test file cannot import, and pytest aborted the whole session, so no pass-to-pass test ran and an invalid run looked like a pass. Fixed with `--continue-on-collection-errors`, and `reward.py` marks every F2P test in a file with a collection error as failed.
+- **Nov 28, host vs container test ids:** pytest 9.2 on the host and 8.4.1 in the image name four parametrized click tests differently. Pass-to-pass is computed inside the task container (write the task, run `nop`, read `verifier/results.json`).
+- **Nov 30, miscounted sample logs:** `samples/harbor_logs/*` reported 2434 of 2435 pass-to-pass tests passed next to reward 1.0, which reads as a grading bug. A fresh Harbor 0.25 `nop` and `oracle` run of all five packages gave 0.0 and 1.0, with **2434 of 2434** regression tests passing in every trial; the logs were regenerated from that run.
+
 ## Variation strategy
 Variation is produced by construction and proved by execution:
 1. **By construction:** the planner spreads slots over categories (Core Logic, API/CLI, Validation, Persistence, Cross-Module) and difficulty levels (1:1:1 L1/L2/L3), and a diversity guard rejects any candidate with Jaccard overlap >= 0.4 against an accepted one (file set plus public symbols). Forward seeds name different click subsystems.
