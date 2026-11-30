@@ -99,6 +99,8 @@ def factory(
     corpus: Annotated[list[Path] | None, typer.Option(help="Later checkout(s) of the repo: reject features already in them.")] = None,
     calibration: Path | None = None,
     commit: str | None = typer.Option(None, help="Pin the base commit (full SHA) for a new run."),
+    private: bool = typer.Option(False, help="Private repo: refuse remote model hosts unless allowed, write egress_receipt.json."),
+    allow_egress: Annotated[list[str] | None, typer.Option(help="With --private: a model host allowed to see the code.")] = None,
 ) -> None:
     """Plan (or resume) a run, then drive every candidate through every gate to a package.
 
@@ -115,6 +117,15 @@ def factory(
         typer.echo("give exactly one of REPO (new run) or --run-id (resume)", err=True)
         raise typer.Exit(2)
     settings = Settings()
+    egress_host = ""
+    if private:
+        from codekiln.privacy import PrivacyError, check_egress
+
+        try:
+            egress_host = check_egress(base_url or settings.llm_base_url, allow_egress or ())
+        except PrivacyError as e:
+            typer.echo(str(e), err=True)
+            raise typer.Exit(2) from e
     ledger = db or Path(settings.db_path)
     con = connect(str(ledger))
     workspace: Path | None = None
@@ -159,6 +170,12 @@ def factory(
     (work / "orchestrator_decisions.json").write_text(
         json.dumps([d.to_dict() for d in result.decisions], indent=2) + "\n", encoding="utf-8", newline="\n"
     )
+    if private:
+        from codekiln.privacy import egress_receipt, write_receipt
+
+        receipt = write_receipt(work / "egress_receipt.json",
+                                egress_receipt(egress_host, config.model, bills.rows(run_id)))
+        typer.echo(f"private mode: egress receipt -> {receipt}")
     typer.echo(
         f"run {run_id}: {len(result.packaged)} packaged, {len(result.rejected)} rejected,"
         f" {result.unfinished} unfinished, ${bills.spent(run_id):.4f} spent"
