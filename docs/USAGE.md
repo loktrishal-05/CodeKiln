@@ -43,6 +43,25 @@ harbor run -p packages/<task> -a oracle -k 1 -o runs/check -y    # must score 1.
 codekiln matrix packages/*                    # tasks must differ from each other
 ```
 
+## Hosted storage
+
+Install with `pip install -e ".[s3]"`. Configure credentials on the host using the standard
+Boto3 credential chain, such as an AWS profile or environment variables.
+
+```sh
+codekiln publish packages/my-task --to s3://my-bucket/packages
+codekiln fetch my-task --from s3://my-bucket/packages --dest downloaded/my-task
+```
+
+For a custom S3-compatible service, set `AWS_ENDPOINT_URL_S3` for both commands.
+`publish` also accepts `--endpoint-url`. [AWS endpoint settings](https://docs.aws.amazon.com/sdkref/latest/guide/feature-ss-endpoints.html)
+
+Publish verifies the local SHA-256 manifest, skips `.env`, `*.key`, and `*.pem` files,
+and writes the hosted manifest last. The hosted manifest covers every uploaded file.
+Fetch requires a new or empty destination and verifies the downloaded files. Use a fresh
+prefix for a revision that removes files, since old objects remain in the bucket. Hosted
+storage has been tested against fakes only.
+
 ## Team portal and job queue
 
 For a team, run the portal and one worker (each in its own terminal, same `.env`):

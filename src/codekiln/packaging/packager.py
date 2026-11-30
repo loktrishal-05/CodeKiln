@@ -32,13 +32,19 @@ class PackageSpec:
     spec_sha256: str = ""
 
 
-def hash_tree(root: Path) -> dict[str, str]:
-    """Relative path -> SHA-256 for every regular file; stable and missing the manifest itself."""
+def _ignored(path: Path) -> bool:
+    return path.name == _MANIFEST or "__pycache__" in path.parts
+
+
+def hash_tree(root: Path, *, include_ignored: bool = False) -> dict[str, str]:
+    """Relative path -> SHA-256 for regular files other than the root manifest."""
     out: dict[str, str] = {}
     for p in sorted(root.rglob("*")):
-        if not p.is_file() or p.name == _MANIFEST or "__pycache__" in p.parts:
+        relative = p.relative_to(root)
+        if not p.is_file() or relative == Path(_MANIFEST):
             continue
-        out[p.relative_to(root).as_posix()] = hashlib.sha256(p.read_bytes()).hexdigest()
+        if include_ignored or not _ignored(relative):
+            out[relative.as_posix()] = hashlib.sha256(p.read_bytes()).hexdigest()
     return out
 
 
@@ -49,7 +55,7 @@ def write_manifest(root: Path) -> Path:
     return p
 
 
-def verify_manifest(root: Path) -> bool:
+def verify_manifest(root: Path, *, strict: bool = False) -> bool:
     p = root / _MANIFEST
     if not p.is_file():
         return False
@@ -58,7 +64,8 @@ def verify_manifest(root: Path) -> bool:
         for line in p.read_text(encoding="utf-8").splitlines()
         for digest, name in [line.split("  ", 1)]
     }
-    return expected == hash_tree(root)
+    include_ignored = strict or any(_ignored(Path(name)) for name in expected)
+    return expected == hash_tree(root, include_ignored=include_ignored)
 
 
 def write_receipt(root: Path, spec: PackageSpec, audit: SecurityAudit) -> dict[str, object]:
