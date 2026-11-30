@@ -59,6 +59,11 @@ Rule: agents propose, code decides. Every pass/fail stays in the gates, probes, 
 - [x] **[H]** Agent trace view in the dashboard (#50): steps, cost and decisions per task, rebuilt on every `codekiln report`
 - [x] **[H]** Agentic Benchmark Checklist report per package (#51)
 
+## Wave 2c: install and editor integration (Nov 30)
+
+- [x] **[L]** `codekiln doctor`, one-line install for macOS/Linux/PowerShell/cmd, 3-command judge quickstart (#93)
+- [x] **[L]** `codekiln mcp`: MCP server so editor agents drive plan / integrity / Harbor gate (#95)
+
 ## Wave 3: production (post-hackathon)
 
 - **[H]** React HITL portal + **[L]** FastAPI backend (OIDC/RBAC)
