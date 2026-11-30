@@ -159,3 +159,29 @@ def test_agent_trace_reads_evidence_files(tmp_path: Path) -> None:
     assert "2 evidence-based repair(s)" in html and "1 picked by agent, 1 picked by fallback" in html
     assert "flip-&lt;lt&gt;" in html and "survived (test gap or equivalent)" in html
     assert '<span class="ok">blocked</span>' in html and "SCORED: the package can be cheated" in html
+
+
+def _solve_report(model: str, rows: list[tuple[str, int, int]]) -> str:
+    return json.dumps([
+        {"package": p, "model": model, "attempts": n, "passed": k,
+         "outcomes": [{"outcome": "passed"}] * k + [{"outcome": "no_patch"}] * (n - k)}
+        for p, k, n in rows
+    ])
+
+
+def test_solve_section_empty_without_reports(tmp_path: Path) -> None:
+    html = build_report(_ledger(tmp_path), 1, None, None, solves=tmp_path / "none")
+    assert "No measured solve rates yet" in html.split('id="h-solve"')[1].split("</section>")[0]
+
+
+def test_solve_grid_shows_measured_rates_and_lower_bound(tmp_path: Path) -> None:
+    solves = tmp_path / "solve"
+    solves.mkdir()
+    (solves / "solve_a.json").write_text(_solve_report("model-a", [("p1", 3, 3), ("p2", 0, 3)]), encoding="utf-8")
+    (solves / "solve_b.json").write_text(_solve_report("<b>model-b</b>", [("p1", 1, 3)]), encoding="utf-8")
+    (solves / "solve_bad.json").write_text("{not json", encoding="utf-8")
+    sec = build_report(_ledger(tmp_path), 1, None, None, solves=solves).split('id="h-solve"')[1].split("</section>")[0]
+    assert "3/3" in sec and "0/3" in sec and "1/3" in sec
+    assert "3/6 (50%)" in sec  # model-a overall
+    assert "lower bound" in sec and "n/a" in sec  # model-b never ran p2
+    assert "<b>model-b</b>" not in sec and "&lt;b&gt;model-b" in sec  # escaped
