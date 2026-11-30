@@ -1,0 +1,68 @@
+# Operator guide
+
+How to run CodeKiln day to day. Install steps are in the README (Get started).
+
+## First run
+
+```
+codekiln doctor                                   # fix anything marked FAIL first
+cp .env.example .env                              # then set CODEKILN_LLM_BASE_URL / _API_KEY / _MODEL
+codekiln factory https://github.com/pallets/click \
+  --commit cf19179e8e2fd54c601378cec9e0d21bb12b6fb1 --slots 8 --max-budget-usd 5
+```
+
+`factory` plans candidates, writes each one with the model, runs the Harbor gate and mutation probes, repairs
+rejections from real failing tests (twice at most), then seals and packages what survives into `packages/`.
+Docker must be running. Secrets stay in `.env` on the host and never enter a container.
+
+## Watch a run
+
+```
+codekiln status               # latest run: candidates by state, rejection reasons, spend vs budget
+codekiln status --json        # same, for scripts and health checks
+codekiln report 1             # offline HTML dashboard (reports/factory_report.html)
+```
+
+## Stop and resume
+
+A run is a SQLite state machine, so it is safe to stop (Ctrl+C, budget breaker, rate limit) and continue:
+
+```
+codekiln factory --run-id 1
+```
+
+Finished slots are skipped; failed ones retry; a candidate that keeps failing is dead-lettered with its reason.
+
+## Check what you shipped
+
+```
+codekiln verify packages/<task>              # 3-state Harbor gate
+harbor run -p packages/<task> -a nop    -k 1 -o runs/check -y    # must score 0.0
+harbor run -p packages/<task> -a oracle -k 1 -o runs/check -y    # must score 1.0
+codekiln matrix packages/*                    # tasks must differ from each other
+```
+
+## Private code
+
+```
+codekiln factory ./my-repo --private                       # refuses any remote model host
+codekiln factory ./my-repo --private --allow-egress api.openai.com
+```
+
+Writes `egress_receipt.json` (host, calls, tokens) next to the run. A local model on `localhost` is always allowed.
+
+## From your editor
+
+`codekiln mcp` serves doctor, list_packages, check_integrity, plan_tasks and verify_package to Claude Code,
+Cursor and VS Code (README: Get started, step 4).
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| `doctor`: Docker running FAIL | Start Docker Desktop (or the daemon), then rerun. |
+| `doctor`: Harbor FAIL | `uv tool install "harbor==0.25.*"`; other versions change the task schema. |
+| HTTP 413 or 429 from the model | A free tier counts the output budget per minute. Use a model with a higher limit, or just rerun with `--run-id`: finished work is kept. |
+| `budget exceeded` | The hard cap stopped the run on purpose. Raise `--max-budget-usd` and resume. |
+| Windows: old behaviour after `git pull` | Re-run `pip install -e ".[dev]"`. |
+| `demo_run.sh` on macOS | Needs bash; works on the default 3.2 shell. |
