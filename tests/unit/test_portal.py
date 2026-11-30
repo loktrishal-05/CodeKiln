@@ -1,3 +1,4 @@
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -7,6 +8,7 @@ from typer.testing import CliRunner
 from codekiln.cli import app
 from codekiln.db import connect
 from codekiln.portal import create_app
+from codekiln.users import create_user, revoke_user
 
 TOKEN = "t" * 24
 H = {"Authorization": f"Bearer {TOKEN}"}
@@ -73,3 +75,56 @@ def test_cli_portal_requires_a_token(tmp_path: Path, monkeypatch: pytest.MonkeyP
     monkeypatch.delenv("CODEKILN_PORTAL_TOKEN", raising=False)
     res = CliRunner().invoke(app, ["portal", "--db", str(tmp_path / "l.sqlite")])
     assert res.exit_code == 2 and "CODEKILN_PORTAL_TOKEN" in res.output
+
+
+def test_user_job_scope_in_api_and_page(tmp_path: Path) -> None:
+    c = _client(tmp_path)
+    with closing(connect(str(tmp_path / "l.sqlite"))) as con:
+        alice = create_user(con, "alice", "user")
+        bob = create_user(con, "bob", "user")
+        admin = create_user(con, "operator", "admin")
+    headers = {name: {"Authorization": f"Bearer {token}"} for name, token in (
+        ("alice", alice), ("bob", bob), ("operator", admin), ("shared", TOKEN))}
+    ids = {}
+    for name, header in headers.items():
+        assert c.get("/api/runs", headers=header).status_code == 200
+        assert c.get("/api/runs/1", headers=header).status_code == 200
+        job = c.post("/api/jobs", headers=header, json={"repo": f"{REPO}-{name}"})
+        assert job.status_code == 201
+        ids[name] = job.json()["job_id"]
+        assert c.get(f"/api/jobs/{ids[name]}", headers=header).json()["created_by"] == name
+    with closing(connect(str(tmp_path / "l.sqlite"))) as con:
+        assert dict(con.execute("SELECT created_by, id FROM jobs")) == ids
+
+    assert [j["id"] for j in c.get("/api/jobs", headers=headers["alice"]).json()] == [ids["alice"]]
+    denied = c.get(f"/api/jobs/{ids['bob']}", headers=headers["alice"])
+    assert denied.status_code == 404 and denied.json() == {"detail": f"job {ids['bob']} not found"}
+    for name in ("operator", "shared"):
+        assert {j["id"] for j in c.get("/api/jobs", headers=headers[name]).json()} == set(ids.values())
+        assert c.get(f"/api/jobs/{ids['bob']}", headers=headers[name]).status_code == 200
+
+    assert c.post("/login", json={"token": alice}).status_code == 200
+    page = c.get("/")
+    assert page.status_code == 200 and f"{REPO}-alice" in page.text
+    assert all(f"{REPO}-{name}" not in page.text for name in ("bob", "operator", "shared"))
+
+
+def test_revocation_invalidates_bearer_and_existing_cookie(tmp_path: Path) -> None:
+    c = _client(tmp_path)
+    with closing(connect(str(tmp_path / "l.sqlite"))) as con:
+        token = create_user(con, "alice", "user")
+        headers = {"Authorization": f"Bearer {token}"}
+        assert c.get("/api/jobs", headers=headers).status_code == 200
+        assert c.post("/login", json={"token": token}).status_code == 200
+        assert c.get("/api/jobs").status_code == 200
+        assert revoke_user(con, "alice")
+    assert c.get("/api/jobs", headers=headers).status_code == 401
+    assert c.get("/api/jobs").status_code == 401
+    assert c.get("/").status_code == 401
+    assert c.post("/login", json={"token": token}).status_code == 401
+
+
+def test_login_validation_does_not_echo_token(tmp_path: Path) -> None:
+    c = _client(tmp_path)
+    response = c.post("/login", json={"token": [TOKEN]})
+    assert response.status_code == 422 and TOKEN not in response.text

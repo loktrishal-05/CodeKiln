@@ -1,4 +1,5 @@
 import json
+from contextlib import closing
 from pathlib import Path
 from typing import Annotated, Protocol
 
@@ -9,8 +10,11 @@ from codekiln.db import connect
 from codekiln.ingestion.repo_loader import IngestionError
 from codekiln.pipeline import run_pipeline
 from codekiln.states import State
+from codekiln.users import UserError, create_user, list_users, revoke_user
 
 app = typer.Typer(no_args_is_help=True, help="CodeKiln: repo -> validated feature tasks.")
+portal_user_app = typer.Typer(no_args_is_help=True, help="Manage portal accounts.")
+app.add_typer(portal_user_app, name="portal-user")
 
 
 def _todo(name: str) -> None:
@@ -115,6 +119,41 @@ def portal(
     if host not in ("127.0.0.1", "localhost", "::1"):
         typer.echo(f"warning: {host} is not loopback; put TLS in front of the portal", err=True)
     uvicorn.run(app_, host=host, port=port, log_level="info")
+
+
+@portal_user_app.command("add")
+def portal_user_add(name: str, role: str = "user", db: Path | None = None) -> None:
+    """Create a portal account and print its token. Roles are user and admin."""
+    try:
+        with closing(connect(str(db) if db else Settings().db_path)) as con:
+            token = create_user(con, name, role)
+    except UserError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(2) from e
+    typer.echo("Save this token now. It cannot be shown again.", err=True)
+    typer.echo(token)
+
+
+@portal_user_app.command("list")
+def portal_user_list(db: Path | None = None) -> None:
+    """List portal accounts and their status."""
+    with closing(connect(str(db) if db else Settings().db_path)) as con:
+        for name, role, created_at, revoked_at in list_users(con):
+            status = f"revoked {revoked_at}" if revoked_at else "active"
+            typer.echo(f"{name}\t{role}\t{created_at}\t{status}")
+
+
+@portal_user_app.command("revoke")
+def portal_user_revoke(name: str, db: Path | None = None) -> None:
+    """Revoke a portal account's token."""
+    try:
+        with closing(connect(str(db) if db else Settings().db_path)) as con:
+            if not revoke_user(con, name):
+                raise UserError("no active portal user with that name")
+    except UserError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(2) from e
+    typer.echo(f"Revoked {name}")
 
 
 @app.command()

@@ -330,6 +330,7 @@ scripts/demo_run.sh --dry-run        # ingest and plan only, no key or Docker
 | `test-critic` / `blind-panel` / `calibrate` | Extra validation and difficulty calibration |
 | `from-commit` | Draft a task from a real feature commit in a repo you own (parent = base, tests = hidden tests), staged for `verify` |
 | `portal` / `worker` | Self-hosted web portal (token login, queue a run, watch runs and spend) / the process that runs queued jobs |
+| `portal-user add` / `list` / `revoke` | Manage per-user portal tokens and admin access |
 | `status` | Where a run stands: candidates by state, rejection reasons, spend against the budget (`--json` for scripts) |
 | `solve` | Measured solve rate of a model on a package, key kept on the host (needs Docker) |
 

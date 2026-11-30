@@ -65,6 +65,22 @@ budget breaker and resume behave exactly as on the command line; the portal toke
 Jobs live in the same SQLite ledger, so a worker restart re-queues anything it was running. The portal binds to
 localhost; to share it, put TLS in front (a reverse proxy) rather than binding it to the open internet.
 
+### Users
+
+Create a separate token for each teammate using the same ledger as the portal. Pass `--db PATH` to each
+command if the portal uses a custom ledger.
+
+```
+codekiln portal-user add alice
+codekiln portal-user add operator --role admin
+codekiln portal-user list
+codekiln portal-user revoke alice
+```
+
+`add` shows the token once. Use it on the sign-in page or as an HTTP bearer token. Everyone can read runs and
+queue jobs. Users see their own jobs, and admins see all jobs. Revocation takes effect on the next request,
+including for existing sign-in cookies. `CODEKILN_PORTAL_TOKEN` still grants admin access as `shared`, a reserved name.
+
 ## Private code
 
 ```

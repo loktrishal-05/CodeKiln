@@ -29,7 +29,7 @@ def _rows(con: sqlite3.Connection, sql: str, *args: object) -> list[dict[str, An
 
 
 def enqueue(con: sqlite3.Connection, repo: str, commit: str | None, slots: int, max_budget_usd: float,
-            budget_cap: float = 5.0) -> int:
+            budget_cap: float = 5.0, *, created_by: str | None = None) -> int:
     if not _REPO.fullmatch(repo):
         raise JobError("repo must be an https:// git URL")
     if commit is not None and not _SHA.fullmatch(commit):
@@ -39,8 +39,8 @@ def enqueue(con: sqlite3.Connection, repo: str, commit: str | None, slots: int, 
     if not 0 < max_budget_usd <= budget_cap:
         raise JobError(f"max_budget_usd must be above 0 and at most {budget_cap}")
     cur = con.execute(
-        "INSERT INTO jobs (repo, commit_sha, slots, max_budget_usd, status, created_at)"
-        " VALUES (?, ?, ?, ?, 'QUEUED', ?)", (repo, commit, slots, max_budget_usd, _now()))
+        "INSERT INTO jobs (repo, commit_sha, slots, max_budget_usd, status, created_at, created_by)"
+        " VALUES (?, ?, ?, ?, 'QUEUED', ?, ?)", (repo, commit, slots, max_budget_usd, _now(), created_by))
     con.commit()
     assert cur.lastrowid is not None
     return int(cur.lastrowid)
@@ -82,5 +82,9 @@ def get_job(con: sqlite3.Connection, job_id: int) -> dict[str, Any] | None:
     return rows[0] if rows else None
 
 
-def list_jobs(con: sqlite3.Connection, limit: int = 50) -> list[dict[str, Any]]:
+def list_jobs(con: sqlite3.Connection, limit: int = 50, *,
+              created_by: str | None = None) -> list[dict[str, Any]]:
+    if created_by is not None:
+        return _rows(con, "SELECT * FROM jobs WHERE created_by = ? ORDER BY id DESC LIMIT ?",
+                     created_by, limit)
     return _rows(con, "SELECT * FROM jobs ORDER BY id DESC LIMIT ?", limit)
