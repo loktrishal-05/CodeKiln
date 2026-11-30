@@ -1,0 +1,75 @@
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from typer.testing import CliRunner
+
+from codekiln.cli import app
+from codekiln.db import connect
+from codekiln.portal import create_app
+
+TOKEN = "t" * 24
+H = {"Authorization": f"Bearer {TOKEN}"}
+REPO = "https://github.com/pallets/click"
+
+
+def _client(tmp_path: Path) -> TestClient:
+    db = tmp_path / "l.sqlite"
+    con = connect(str(db))
+    con.execute("INSERT INTO repositories (url, base_commit) VALUES (?, ?)", (REPO, "c" * 40))
+    con.execute("INSERT INTO factory_runs (repo_id, mode, slots) VALUES (1, 'dual', 2)")
+    con.execute("INSERT INTO task_candidates (run_id, idempotency_key, category, difficulty, status) VALUES (1, 'k', 'x', 'L2', 'PACKAGED')")
+    con.commit()
+    con.close()
+    return TestClient(create_app(db, TOKEN, tmp_path / "none.csv"))
+
+
+def test_only_healthz_is_open(tmp_path: Path) -> None:
+    c = _client(tmp_path)
+    assert c.get("/healthz").json() == {"status": "ok"}
+    for path in ("/api/runs", "/api/runs/1", "/api/jobs", "/api/jobs/1"):
+        assert c.get(path).status_code == 401
+    assert c.post("/api/jobs", json={"repo": REPO}).status_code == 401
+    assert c.get("/api/runs", headers={"Authorization": "Bearer wrong"}).status_code == 401
+
+
+def test_runs_and_unknown_run(tmp_path: Path) -> None:
+    c = _client(tmp_path)
+    runs = c.get("/api/runs", headers=H).json()
+    assert runs[0]["run_id"] == 1 and runs[0]["packaged"] == 1
+    assert c.get("/api/runs/1", headers=H).json()["repo"] == REPO
+    assert c.get("/api/runs/99", headers=H).status_code == 404
+
+
+def test_enqueue_validates_and_lists(tmp_path: Path) -> None:
+    c = _client(tmp_path)
+    ok = c.post("/api/jobs", headers=H, json={"repo": REPO, "slots": 3, "max_budget_usd": 2.0})
+    assert ok.status_code == 201 and ok.json()["job_id"] == 1
+    assert c.post("/api/jobs", headers=H, json={"repo": "file:///etc/passwd"}).status_code == 422
+    assert c.post("/api/jobs", headers=H, json={"repo": REPO, "max_budget_usd": 500}).status_code == 422
+    assert c.post("/api/jobs", headers=H, json={"repo": REPO, "commit": "main"}).status_code == 422
+    assert [j["status"] for j in c.get("/api/jobs", headers=H).json()] == ["QUEUED"]
+    assert c.get("/api/jobs/1", headers=H).json()["repo"] == REPO
+    assert c.get("/api/jobs/9", headers=H).status_code == 404
+
+
+def test_login_cookie_unlocks_the_page_and_escapes_output(tmp_path: Path) -> None:
+    c = _client(tmp_path)
+    assert c.get("/").status_code == 401 and "Sign in" in c.get("/").text
+    assert c.post("/login", json={"token": "nope"}).status_code == 401
+    assert c.post("/login", json={"token": TOKEN}).status_code == 200
+    # an https URL can still carry markup characters; the page must show them as text
+    c.post("/api/jobs", json={"repo": "https://example.com/a<script>x</script>"}, headers=H)
+    page = c.get("/")
+    assert page.status_code == 200 and "<script>x</script>" not in page.text and "Queue a run" in page.text
+
+
+def test_short_token_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="at least"):
+        create_app(tmp_path / "l.sqlite", "short")
+
+
+def test_cli_portal_requires_a_token(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("CODEKILN_PORTAL_TOKEN", raising=False)
+    res = CliRunner().invoke(app, ["portal", "--db", str(tmp_path / "l.sqlite")])
+    assert res.exit_code == 2 and "CODEKILN_PORTAL_TOKEN" in res.output

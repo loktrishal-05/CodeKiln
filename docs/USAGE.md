@@ -42,6 +42,29 @@ harbor run -p packages/<task> -a oracle -k 1 -o runs/check -y    # must score 1.
 codekiln matrix packages/*                    # tasks must differ from each other
 ```
 
+## Team portal and job queue
+
+For a team, run the portal and one worker (each in its own terminal, same `.env`):
+
+```
+pip install "codekiln[portal]"            # or: uv tool install --from "codekiln[portal] @ git+https://github.com/loktrishal-05/CodeKiln" codekiln
+export CODEKILN_PORTAL_TOKEN="<a long random string, 16+ characters>"
+codekiln portal                           # http://127.0.0.1:8765, sign in with the token
+codekiln worker                           # runs queued jobs one at a time
+```
+
+Queue a run from the page, or over HTTP (`Authorization: Bearer <token>`):
+
+```
+curl -X POST http://127.0.0.1:8765/api/jobs -H "Authorization: Bearer $CODEKILN_PORTAL_TOKEN"      -H "content-type: application/json" -d '{"repo": "https://github.com/pallets/click", "slots": 6, "max_budget_usd": 2}'
+```
+
+Limits are enforced on the server: https repo URLs only, a full commit SHA if you pin one, at most 12 slots, and a
+budget capped at `CODEKILN_MAX_BUDGET_USD`. Each job is a normal `codekiln factory` run in a child process, so gates,
+budget breaker and resume behave exactly as on the command line; the portal token is removed from its environment.
+Jobs live in the same SQLite ledger, so a worker restart re-queues anything it was running. The portal binds to
+localhost; to share it, put TLS in front (a reverse proxy) rather than binding it to the open internet.
+
 ## Private code
 
 ```
