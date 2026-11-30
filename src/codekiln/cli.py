@@ -56,6 +56,18 @@ def run(
 
 
 @app.command()
+def mcp() -> None:
+    """Serve CodeKiln to an editor agent over MCP (stdio). Needs the `mcp` extra (see README)."""
+    try:
+        from codekiln.mcp_server import serve
+    except ImportError as e:  # the mcp SDK is an optional extra
+        typer.echo('MCP support is not installed. Run: '
+                   'uv tool install --force --python 3.12 --from "codekiln[mcp] @ git+https://github.com/loktrishal-05/CodeKiln" codekiln', err=True)
+        raise typer.Exit(2) from e
+    serve()
+
+
+@app.command()
 def doctor() -> None:
     """Check this machine can run CodeKiln and Harbor; print the exact fix for anything missing."""
     from codekiln.doctor import run_checks

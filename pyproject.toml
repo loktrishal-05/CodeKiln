@@ -13,7 +13,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.5", "mypy>=1.10"]
+mcp = ["mcp>=1.2,<2"]
+dev = ["pytest>=8", "ruff>=0.5", "mypy>=1.10", "mcp>=1.2,<2"]
 
 [project.scripts]
 codekiln = "codekiln.cli:app"
