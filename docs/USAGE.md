@@ -101,6 +101,32 @@ codekiln portal-user revoke alice
 queue jobs. Users see their own jobs, and admins see all jobs. Revocation takes effect on the next request,
 including for existing sign-in cookies. `CODEKILN_PORTAL_TOKEN` still grants admin access as `shared`, a reserved name.
 
+### Single sign-on
+
+Install `codekiln[portal,sso]`. Register a confidential web client with your OpenID Connect provider.
+Enable authorization code flow with S256 PKCE and make sure the ID token includes `email` and
+`email_verified` for the `openid email` scopes. The portal accepts RS256 and ES256 signatures.
+Register the exact callback URL, for example `https://kiln.example.com/sso/callback`.
+
+Set these environment variables on the portal host before starting `codekiln portal`.
+
+| Variable | Value |
+|---|---|
+| `CODEKILN_OIDC_ISSUER` | HTTPS issuer URL from your provider |
+| `CODEKILN_OIDC_CLIENT_ID` | Registered client ID |
+| `CODEKILN_OIDC_CLIENT_SECRET` | Registered client secret, kept on the portal host |
+| `CODEKILN_OIDC_REDIRECT_URI` | The registered callback URL ending in `/sso/callback` |
+| `CODEKILN_OIDC_ALLOWED_DOMAINS` | Required comma-separated list of exact email domains, with no wildcards |
+| `CODEKILN_OIDC_ADMINS` | Optional comma-separated list of admin email addresses |
+
+Keep `CODEKILN_PORTAL_TOKEN` set for shared-token sign-in. On the login page, select **Sign in with SSO**.
+Verified addresses on the allow-list receive the user role unless their address is listed in
+`CODEKILN_OIDC_ADMINS`. Email domains are case-insensitive and the part before `@` is matched exactly.
+Sessions expire after 12 hours. **Sign out** ends the portal session.
+
+The CLI disables Uvicorn access logging when SSO is enabled. Configure reverse proxies and other
+ASGI servers to omit callback query strings from logs. SSO has been tested against a fake provider only.
+
 ## Private code
 
 ```

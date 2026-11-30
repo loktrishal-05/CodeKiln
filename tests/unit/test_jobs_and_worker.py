@@ -79,11 +79,13 @@ def test_worker_fails_a_crash_or_timeout_and_keeps_the_tail(tmp_path: Path) -> N
     assert job is not None and job["status"] == "FAILED" and job["run_id"] is None
 
 
-def test_child_never_sees_the_portal_token(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_child_never_sees_portal_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CODEKILN_PORTAL_TOKEN", "super-secret-token-value")
+    monkeypatch.setenv("CODEKILN_OIDC_CLIENT_SECRET", "oidc-secret")
     monkeypatch.setenv("CODEKILN_LLM_API_KEY", "model-key")
     env = child_env()
     assert "CODEKILN_PORTAL_TOKEN" not in env and env["CODEKILN_LLM_API_KEY"] == "model-key"
+    assert "CODEKILN_OIDC_CLIENT_SECRET" not in env
 
 
 def test_serve_once_drains_the_queue(tmp_path: Path) -> None:

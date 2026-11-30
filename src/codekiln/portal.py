@@ -1,8 +1,8 @@
-"""Self-hosted web portal: sign in with a token, queue runs, watch them.
+"""Self-hosted web portal: sign in, queue runs, watch them.
 
 A thin layer over what already exists: runs and spend come from `codekiln.status`, jobs from `codekiln.jobs`,
-and the `codekiln worker` process does the work. Every request needs the token (header `Authorization: Bearer`
-or the cookie set by /login); /healthz is the only open route. Bind it to localhost, or put TLS in front of it.
+and the `codekiln worker` process does the work. The API accepts a bearer token or a
+sign-in cookie. Bind it to localhost, or put TLS in front of it.
 """
 import hmac
 import sqlite3
@@ -10,20 +10,30 @@ from collections.abc import Iterator
 from html import escape
 from pathlib import Path
 from typing import Annotated, Any
+from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
 
 from codekiln import jobs
 from codekiln.db import connect
+from codekiln.oidc import ATTEMPT_SECONDS, OIDC, OIDCError
 from codekiln.status import run_status
-from codekiln.users import SHARED_NAME, User, authenticate
+from codekiln.users import (
+    SESSION_SECONDS,
+    SHARED_NAME,
+    User,
+    authenticate,
+    create_session,
+    delete_session,
+)
 
 COOKIE = "codekiln_token"
 MIN_TOKEN = 16
+_SSO_HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 
 
 class JobIn(BaseModel):
@@ -39,8 +49,10 @@ class LoginIn(BaseModel):
 
 def create_app(db: Path, token: str, ledger_csv: Path | None = None, budget_cap: float = 5.0) -> FastAPI:
     if len(token) < MIN_TOKEN:
-        raise ValueError(f"the portal token must be at least {MIN_TOKEN} characters")
+        raise ValueError(f"CODEKILN_PORTAL_TOKEN must be at least {MIN_TOKEN} characters")
     app = FastAPI(title="CodeKiln portal", docs_url=None, redoc_url=None, openapi_url=None)
+    oidc = OIDC.from_env()
+    app.state.oidc_enabled = oidc is not None
 
     def with_con() -> Iterator[sqlite3.Connection]:
         # FastAPI can run the dependency and endpoint in different threads.
@@ -79,6 +91,51 @@ def create_app(db: Path, token: str, ledger_csv: Path | None = None, budget_cap:
             raise HTTPException(status_code=401, detail="wrong token")
         response.set_cookie(COOKIE, body.token, httponly=True, samesite="strict", max_age=86400)
         return {"status": "signed in"}
+
+    if oidc is not None:
+        secure = urlsplit(oidc.redirect_uri).scheme == "https"
+        state_cookie = "__Host-codekiln_oidc_state" if secure else "codekiln_oidc_state"
+
+        @app.get("/sso/login")
+        def sso_login(con: sqlite3.Connection = Depends(with_con)) -> Response:
+            try:
+                url, state = oidc.start(con)
+            except (ImportError, OIDCError):
+                return JSONResponse({"detail": "SSO is unavailable"}, 503, headers=_SSO_HEADERS)
+            response = RedirectResponse(url, headers=_SSO_HEADERS)
+            response.set_cookie(state_cookie, state, httponly=True, samesite="lax",
+                                secure=secure, max_age=ATTEMPT_SECONDS)
+            return response
+
+        @app.get("/sso/callback")
+        def sso_callback(request: Request, con: sqlite3.Connection = Depends(with_con)) -> Response:
+            query = request.query_params
+            state, code = query.get("state"), query.get("code")
+            if (not state or state != request.cookies.get(state_cookie) or len(query.getlist("state")) != 1
+                    or not code or len(query.getlist("code")) != 1 or "error" in query
+                    or query.get("iss", oidc.issuer) != oidc.issuer):
+                return JSONResponse({"detail": "Invalid SSO callback"}, 400, headers=_SSO_HEADERS)
+            response: Response
+            try:
+                user = oidc.finish(con, state, code)
+            except ImportError:
+                response = JSONResponse({"detail": "SSO is unavailable"}, 503, headers=_SSO_HEADERS)
+            except OIDCError:
+                response = JSONResponse({"detail": "SSO sign-in failed"}, 401, headers=_SSO_HEADERS)
+            else:
+                response = RedirectResponse("/", status_code=303, headers=_SSO_HEADERS)
+                response.set_cookie(COOKIE, create_session(con, user), httponly=True,
+                                    samesite="lax", secure=secure, max_age=SESSION_SECONDS)
+            response.delete_cookie(state_cookie, httponly=True, secure=secure, samesite="lax")
+            return response
+
+        @app.get("/sso/logout")
+        def sso_logout(request: Request, con: sqlite3.Connection = Depends(with_con)) -> Response:
+            if supplied := request.cookies.get(COOKIE):
+                delete_session(con, supplied)
+            response = RedirectResponse("/", status_code=303, headers=_SSO_HEADERS)
+            response.delete_cookie(COOKIE, httponly=True, secure=secure, samesite="lax")
+            return response
 
     @app.get("/api/runs", dependencies=[Depends(authed)])
     def runs(con: Any = Depends(with_con)) -> list[dict[str, Any]]:
@@ -120,7 +177,8 @@ def create_app(db: Path, token: str, ledger_csv: Path | None = None, budget_cap:
         try:
             user = authed(request, con)
         except HTTPException:
-            return HTMLResponse(_LOGIN, status_code=401)
+            link = '<p><a href="/sso/login">Sign in with SSO</a></p>' if oidc is not None else ""
+            return HTMLResponse(_LOGIN + link, status_code=401)
         run_rows = "".join(
             f"<tr><td>{r['run_id']}</td><td>{escape(str(r['repo']))}</td><td>{r['packaged']} / {r['candidates']}</td>"
             f"<td>{r['rejected']}</td><td>${r['spend']['spent_usd']:.2f}</td></tr>"
@@ -132,7 +190,8 @@ def create_app(db: Path, token: str, ledger_csv: Path | None = None, budget_cap:
             for j in jobs.list_jobs(con, 20, created_by=None if user.role == "admin" else user.name))
         body = (_PAGE.replace("__RUNS__", run_rows or "<tr><td colspan=5>no runs yet</td></tr>")
                 .replace("__JOBS__", job_rows or "<tr><td colspan=5>no jobs yet</td></tr>")
-                .replace("__CAP__", str(budget_cap)))
+                .replace("__CAP__", str(budget_cap))
+                .replace("__LOGOUT__", '<p><a href="/sso/logout">Sign out</a></p>' if oidc is not None else "", 1))
         return HTMLResponse(body)
 
     return app
@@ -146,7 +205,7 @@ _LOGIN = (f"<!doctype html><meta charset=utf-8><title>CodeKiln</title><style>{_S
           "<button onclick=\"fetch('/login',{method:'POST',headers:{'content-type':'application/json'},"
           "body:JSON.stringify({token:t.value})}).then(r=>r.ok?location.reload():alert('wrong token'))\">Sign in</button>")
 _PAGE = ("<!doctype html><meta charset=utf-8><title>CodeKiln portal</title><style>" + _STYLE + "</style>"
-         "<h1>CodeKiln</h1><h2>Queue a run</h2>"
+         "<h1>CodeKiln</h1>__LOGOUT__<h2>Queue a run</h2>"
          "<input id=r size=48 placeholder='https://github.com/org/repo'> <input id=s type=number value=6 min=1 max=12 style='width:5rem'> slots "
          "<input id=b type=number value=2 min=0.1 max=__CAP__ step=0.1 style='width:5rem'> USD cap "
          "<button onclick=\"fetch('/api/jobs',{method:'POST',headers:{'content-type':'application/json'},"

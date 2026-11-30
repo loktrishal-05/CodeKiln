@@ -1,4 +1,4 @@
-"""Portal accounts and their revocable token credentials."""
+"""Portal accounts, revocable tokens and expiring sessions."""
 import hmac
 import re
 import secrets
@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 
 SHARED_NAME = "shared"
+SESSION_SECONDS = 12 * 60 * 60
 _NAME = re.compile(r"^[A-Za-z0-9._-]{1,40}$")
 
 
@@ -56,8 +57,27 @@ def revoke_user(con: sqlite3.Connection, name: str) -> bool:
 def authenticate(con: sqlite3.Connection, token: str) -> User | None:
     digest = sha256(token.encode(errors="surrogatepass")).hexdigest()
     row = con.execute(
-        "SELECT name, role, token_sha256 FROM portal_users WHERE token_sha256 = ? AND revoked_at IS NULL",
-        (digest,)).fetchone()
+        "SELECT name, role, token_sha256 FROM portal_users WHERE token_sha256 = ? AND revoked_at IS NULL"
+        " UNION ALL SELECT name, role, token_sha256 FROM portal_sessions"
+        " WHERE token_sha256 = ? AND expires_at > CURRENT_TIMESTAMP",
+        (digest, digest)).fetchone()
     if row is not None and hmac.compare_digest(digest, row[2]):
         return User(row[0], row[1])
     return None
+
+
+def create_session(con: sqlite3.Connection, user: User) -> str:
+    token = secrets.token_urlsafe(32)
+    with con:
+        con.execute("DELETE FROM portal_sessions WHERE expires_at <= CURRENT_TIMESTAMP")
+        con.execute(
+            "INSERT INTO portal_sessions (token_sha256, name, role, created_at, expires_at)"
+            " VALUES (?, ?, ?, CURRENT_TIMESTAMP, datetime('now', ?))",
+            (sha256(token.encode()).hexdigest(), user.name, user.role, f"+{SESSION_SECONDS} seconds"))
+    return token
+
+
+def delete_session(con: sqlite3.Connection, token: str) -> None:
+    with con:
+        con.execute("DELETE FROM portal_sessions WHERE token_sha256 = ?",
+                    (sha256(token.encode(errors="surrogatepass")).hexdigest(),))
