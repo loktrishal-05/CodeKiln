@@ -277,6 +277,7 @@ flowchart TB
 | Secrets | Host-only `.env`; never in an image, container or log |
 | Anti-gaming | Single orphan commit; diff policy blocks edits to tests, runners and CI; four-attack red team |
 | Model output | Never trusted: edits checked against real files, diffs proved with `git apply --check`, verdicts from executed trials |
+| Private repos | `codekiln factory REPO --private` refuses any remote model host unless you name it with `--allow-egress HOST` (a local model is always allowed) and writes `egress_receipt.json` with the host, calls and tokens that left the machine |
 | Integrity | SHA-256 manifest and atomic promotion; shipped packages verify byte-for-byte from Git |
 
 ## Limitations
