@@ -5,17 +5,22 @@ and the `codekiln worker` process does the work. Every request needs the token (
 or the cookie set by /login); /healthz is the only open route. Bind it to localhost, or put TLS in front of it.
 """
 import hmac
+import sqlite3
+from collections.abc import Iterator
 from html import escape
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import HTMLResponse
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel
 
 from codekiln import jobs
 from codekiln.db import connect
 from codekiln.status import run_status
+from codekiln.users import SHARED_NAME, User, authenticate
 
 COOKIE = "codekiln_token"
 MIN_TOKEN = 16
@@ -37,26 +42,40 @@ def create_app(db: Path, token: str, ledger_csv: Path | None = None, budget_cap:
         raise ValueError(f"the portal token must be at least {MIN_TOKEN} characters")
     app = FastAPI(title="CodeKiln portal", docs_url=None, redoc_url=None, openapi_url=None)
 
-    def authed(request: Request) -> None:
-        bearer = request.headers.get("authorization", "")
-        supplied = bearer.removeprefix("Bearer ") if bearer.startswith("Bearer ") else request.cookies.get(COOKIE, "")
-        if not hmac.compare_digest(supplied.encode(), token.encode()):
-            raise HTTPException(status_code=401, detail="missing or wrong token")
-
-    def with_con() -> Any:
-        con = connect(str(db))
+    def with_con() -> Iterator[sqlite3.Connection]:
+        # FastAPI can run the dependency and endpoint in different threads.
+        con = connect(str(db), check_same_thread=False)
         try:
             yield con
         finally:
             con.close()
+
+    def principal(con: sqlite3.Connection, supplied: str) -> User | None:
+        if hmac.compare_digest(supplied.encode(errors="surrogatepass"), token.encode()):
+            return User(SHARED_NAME, "admin")
+        return authenticate(con, supplied) if supplied else None
+
+    def authed(request: Request, con: sqlite3.Connection = Depends(with_con)) -> User:
+        bearer = request.headers.get("authorization", "")
+        supplied = bearer.removeprefix("Bearer ") if bearer.startswith("Bearer ") else request.cookies.get(COOKIE, "")
+        user = principal(con, supplied)
+        if user is None:
+            raise HTTPException(status_code=401, detail="missing or wrong token")
+        return user
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+        if request.scope.get("endpoint") is login:
+            return JSONResponse(status_code=422, content={"detail": "expected a token string"})
+        return await request_validation_exception_handler(request, exc)
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
         return {"status": "ok"}
 
     @app.post("/login")
-    def login(body: LoginIn, response: Response) -> dict[str, str]:
-        if not hmac.compare_digest(body.token.encode(), token.encode()):
+    def login(body: LoginIn, response: Response, con: sqlite3.Connection = Depends(with_con)) -> dict[str, str]:
+        if principal(con, body.token) is None:
             raise HTTPException(status_code=401, detail="wrong token")
         response.set_cookie(COOKIE, body.token, httponly=True, samesite="strict", max_age=86400)
         return {"status": "signed in"}
@@ -73,29 +92,33 @@ def create_app(db: Path, token: str, ledger_csv: Path | None = None, budget_cap:
         except ValueError as e:
             raise HTTPException(status_code=404, detail=str(e)) from e
 
-    @app.post("/api/jobs", status_code=201, dependencies=[Depends(authed)])
-    def enqueue(body: JobIn, con: Any = Depends(with_con)) -> dict[str, Any]:
+    @app.post("/api/jobs", status_code=201)
+    def enqueue(body: JobIn, user: Annotated[User, Depends(authed)],
+                con: sqlite3.Connection = Depends(with_con)) -> dict[str, Any]:
         try:
-            jid = jobs.enqueue(con, body.repo, body.commit, body.slots, body.max_budget_usd, budget_cap)
+            jid = jobs.enqueue(con, body.repo, body.commit, body.slots, body.max_budget_usd,
+                               budget_cap, created_by=user.name)
         except jobs.JobError as e:
             raise HTTPException(status_code=422, detail=str(e)) from e
         return {"job_id": jid, "status": "QUEUED"}
 
-    @app.get("/api/jobs", dependencies=[Depends(authed)])
-    def all_jobs(con: Any = Depends(with_con)) -> list[dict[str, Any]]:
-        return jobs.list_jobs(con)
+    @app.get("/api/jobs")
+    def all_jobs(user: Annotated[User, Depends(authed)],
+                 con: sqlite3.Connection = Depends(with_con)) -> list[dict[str, Any]]:
+        return jobs.list_jobs(con, created_by=None if user.role == "admin" else user.name)
 
-    @app.get("/api/jobs/{job_id}", dependencies=[Depends(authed)])
-    def one_job(job_id: int, con: Any = Depends(with_con)) -> dict[str, Any]:
+    @app.get("/api/jobs/{job_id}")
+    def one_job(job_id: int, user: Annotated[User, Depends(authed)],
+                con: sqlite3.Connection = Depends(with_con)) -> dict[str, Any]:
         job = jobs.get_job(con, job_id)
-        if job is None:
+        if job is None or (user.role != "admin" and job["created_by"] != user.name):
             raise HTTPException(status_code=404, detail=f"job {job_id} not found")
         return job
 
     @app.get("/", response_class=HTMLResponse)
-    def home(request: Request, con: Any = Depends(with_con)) -> HTMLResponse:
+    def home(request: Request, con: sqlite3.Connection = Depends(with_con)) -> HTMLResponse:
         try:
-            authed(request)
+            user = authed(request, con)
         except HTTPException:
             return HTMLResponse(_LOGIN, status_code=401)
         run_rows = "".join(
@@ -106,7 +129,7 @@ def create_app(db: Path, token: str, ledger_csv: Path | None = None, budget_cap:
         job_rows = "".join(
             f"<tr><td>{j['id']}</td><td>{escape(str(j['repo']))}</td><td>{escape(str(j['status']))}</td>"
             f"<td>{j['run_id'] if j['run_id'] is not None else ''}</td><td>{escape(str(j['created_at']))}</td></tr>"
-            for j in jobs.list_jobs(con, 20))
+            for j in jobs.list_jobs(con, 20, created_by=None if user.role == "admin" else user.name))
         body = (_PAGE.replace("__RUNS__", run_rows or "<tr><td colspan=5>no runs yet</td></tr>")
                 .replace("__JOBS__", job_rows or "<tr><td colspan=5>no jobs yet</td></tr>")
                 .replace("__CAP__", str(budget_cap)))
