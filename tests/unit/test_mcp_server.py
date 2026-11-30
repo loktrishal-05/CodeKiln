@@ -37,3 +37,35 @@ def test_server_registers_every_tool() -> None:
         server.tool()(tool)
     names = {t.name for t in asyncio.run(server.list_tools())}
     assert names == {"doctor", "list_packages", "check_integrity", "verify_package", "plan_tasks"}
+
+
+def test_plan_tasks_runs_the_real_planner_on_a_local_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import subprocess
+
+    repo = tmp_path / "target"
+    for rel, text in {"pkg/__init__.py": "", "pkg/core.py": "def add(a, b):\n    return a + b\n"}.items():
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text(text, encoding="utf-8", newline="\n")
+    for args in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x"]):
+        subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+    monkeypatch.setenv("CODEKILN_DB_PATH", str(tmp_path / "k.sqlite"))
+    monkeypatch.chdir(tmp_path)  # workspaces/ lands in the temp dir
+    out = mcp_server.plan_tasks(str(repo), slots=2)
+    assert out["run_id"] == 1 and len(out["base_commit"]) == 40 and out["new"] + out["existing"] >= 1
+
+
+def test_verify_package_reports_only_what_the_gate_returned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from codekiln.states import State
+    from codekiln.validation import verify as verify_mod
+
+    seen: dict[str, object] = {}
+
+    def fake_gate(task: Path, work: Path, *, runs: int, run: object) -> verify_mod.VerifyResult:
+        seen["runs"] = runs
+        return verify_mod.VerifyResult(task.name, State.STATE_C_ALL_PASS, "", ("t::a",), (), 3)
+
+    monkeypatch.setattr(verify_mod, "verify_package", fake_gate)
+    out = mcp_server.verify_package(str(SAMPLE), runs=2, work=str(tmp_path))
+    assert out["ok"] is True and out["state"] == State.STATE_C_ALL_PASS.value and seen["runs"] == 2
+    with pytest.raises(ValueError, match="not a task package"):
+        mcp_server.verify_package(str(tmp_path))
