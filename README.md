@@ -16,7 +16,7 @@
 
 <p align="center">
   <a href="#results">Results</a> &middot; <a href="#system-design">System design</a> &middot; <a href="#architecture">Architecture</a> &middot; <a href="#system-flow">System flow</a> &middot;
-  <a href="#security-model">Security</a> &middot; <a href="#quick-start">Quick start</a> &middot; <a href="docs/TECHNICAL.md">Technical notes</a>
+  <a href="#security-model">Security</a> &middot; <a href="#install">Install</a> &middot; <a href="docs/TECHNICAL.md">Technical notes</a>
 </p>
 
 ---
