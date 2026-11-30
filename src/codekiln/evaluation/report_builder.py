@@ -333,6 +333,49 @@ def _trace(root: Path | None, cands: list[dict[str, Any]], decisions: list[dict[
                   "a step marked \"execution decides\" is a Harbor trial or a code gate.</p>")
 
 
+def _solves(root: Path | None) -> str:
+    """Measured solve rates from `codekiln solve` reports (solve_*.json): a model x package grid."""
+    results: list[dict[str, Any]] = []
+    for f in sorted(root.glob("solve_*.json")) if root and root.is_dir() else []:
+        try:
+            data = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        results += [r for r in data if isinstance(r, dict) and "package" in r and "model" in r] \
+            if isinstance(data, list) else []
+    if not results:
+        return _empty("No measured solve rates yet.", "codekiln solve packages/* --attempts 3")
+    models = sorted({str(r["model"]) for r in results})
+    pkgs = sorted({str(r["package"]) for r in results})
+    cell = {(str(r["model"]), str(r["package"])): r for r in results}
+    head = "".join(f'<th scope="col"><span>{_e(p)}</span></th>' for p in pkgs)
+    body = ""
+    for m in models:
+        cells, solved, tried = "", 0, 0
+        for p in pkgs:
+            r = cell.get((m, p))
+            if r is None:
+                cells += '<td style="background:#edeff1;color:#555">n/a</td>'
+                continue
+            n, k = int(r.get("attempts") or 0), int(r.get("passed") or 0)
+            solved, tried = solved + k, tried + n
+            bg, fg = heat(k / n if n else 0.0)
+            bad = [str(o.get("outcome")) for o in r.get("outcomes", []) if o.get("outcome") in
+                   ("no_patch", "crashed", "blocked")]
+            note = f'<br><small>{len(bad)} no result</small>' if bad else ""
+            cells += f'<td style="background:{bg};color:{fg}">{k}/{n}{note}</td>'
+        total = f"{solved}/{tried}" + (f" ({100 * solved / tried:.0f}%)" if tried else "")
+        body += f'<tr><th scope="row">{_e(m)}</th>{cells}<td class="n">{total}</td></tr>'
+    return (
+        '<p class="note">Measured on the host with the key kept out of every container; the hardened verifier '
+        "grades each diff. One-shot (pick files, then edits), so a rate is a <b>lower bound</b> on what an "
+        "agent loop would score. &quot;No result&quot; = no applicable patch, a crash or a blocked diff, "
+        "counted as not solved.</p>"
+        f'<div class="scroll"><table class="matrix"><caption>Cell: solved / attempts.</caption>'
+        f'<thead><tr><td></td>{head}<th scope="col">All</th></tr></thead><tbody>{body}</tbody></table></div>'
+    )
+
+
 def _models(evals: list[dict[str, Any]]) -> str:
     if not evals:
         return _empty("No model has attempted these tasks yet.", "codekiln eval <package> <model>")
@@ -350,7 +393,7 @@ def _models(evals: list[dict[str, Any]]) -> str:
 
 def build_report(
     con: sqlite3.Connection, run_id: int, packages: Path | None = None, matrix: Path | None = None,
-    decisions: Path | None = None, billing: Path | None = None,
+    decisions: Path | None = None, billing: Path | None = None, solves: Path | None = None,
 ) -> str:
     run = _rows(con, "SELECT r.*, p.url, p.base_commit FROM factory_runs r "
                      "JOIN repositories p ON p.id = r.repo_id WHERE r.id = ?", run_id)
@@ -376,6 +419,8 @@ def build_report(
         f"{_funnel(cands)}</section>"
         f'<section aria-labelledby="h-matrix"><h2 id="h-matrix">Do the tasks differ?</h2>'
         f"{_matrix(m)}</section>"
+        f'<section aria-labelledby="h-solve"><h2 id="h-solve">Can models solve them?</h2>'
+        f"{_solves(solves)}</section>"
         f'<section aria-labelledby="h-tasks"><h2 id="h-tasks">Shipped tasks</h2>'
         f"{_packages(packages)}</section>"
         f'<section aria-labelledby="h-check"><h2 id="h-check">Is each task valid?</h2>'

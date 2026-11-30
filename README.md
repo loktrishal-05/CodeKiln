@@ -283,7 +283,7 @@ flowchart TB
 
 - All five packages are difficulty **L2**; the planned L1 and L3 candidates did not survive the gates.
 - One repository so far; the planner and mutation operators are Python-specific.
-- Not yet measured: real-model solve rates, and the ideator's yield against the single writer.
+- Real-model solve rates: `codekiln solve` measures them with the key kept on the host and the dashboard shows them (section *Can models solve them?*); the first measured results are still pending (#99). Not yet measured either: the ideator's yield against the single writer.
 - A full model-driven `scripts/demo_run.sh` inside the Docker image needs an LLM key and has not been repeated. Verified there: `--dry-run`, and Harbor `nop` 0.0 / `oracle` 1.0 on a sample.
 - Licensed MIT (see `LICENSE`); the click code inside `samples/` keeps click's BSD-3 license.
 
