@@ -68,6 +68,36 @@ def mcp() -> None:
 
 
 @app.command()
+def status(
+    run_id: int | None = typer.Option(None, help="Run to show (default: the latest)."),
+    db: Path | None = None,
+    ledger_csv: Path | None = None,
+    as_json: bool = typer.Option(False, "--json", help="Machine-readable output for scripts and health checks."),
+) -> None:
+    """Where a run stands: candidates by state, why each was rejected, and spend against the budget."""
+    from codekiln.status import latest_run_id, render, run_status
+
+    settings = Settings()
+    path = db or Path(settings.db_path)
+    if not path.exists():
+        typer.echo(f"No ledger at {path}. Run `codekiln factory <repo>` first.", err=True)
+        raise typer.Exit(2)
+    con = connect(str(path))
+    try:
+        rid = run_id if run_id is not None else latest_run_id(con)
+        if rid is None:
+            typer.echo("The ledger has no runs yet.", err=True)
+            raise typer.Exit(2)
+        info = run_status(con, rid, ledger_csv or Path(settings.billing_ledger))
+    except ValueError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(2) from e
+    finally:
+        con.close()
+    typer.echo(json.dumps(info, indent=2) if as_json else render(info))
+
+
+@app.command()
 def doctor() -> None:
     """Check this machine can run CodeKiln and Harbor; print the exact fix for anything missing."""
     from codekiln.doctor import run_checks

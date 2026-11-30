@@ -66,6 +66,7 @@ Rule: agents propose, code decides. Every pass/fail stays in the gates, probes, 
 
 - [x] **[L]** Bring-your-own-repo mode, first cut (#52): `factory --private` egress guard + egress receipt. A repo nobody has published cannot be in any model's training data, so contamination is zero by construction; the guard covers the other risk, where the code goes
 - [x] **[L]** PR-to-benchmark, first cut (#54): `codekiln from-commit` drafts a spec from a real feature commit and stages a Harbor package; the gate decides validity. Not yet: watching a repo/CI for new merges, or a model pass that polishes the instruction
+- [x] **[L]** Production hardening (Nov 30): cross-OS CI (Windows, macOS) + wheel check; fixed `demo_run.sh` on macOS bash 3.2; `codekiln status` (run state, rejection reasons, spend, `--json`); MCP `plan_tasks` / `verify_package` tests
 - [x] **[L]** `codekiln solve`: host-side solver, measured solve rates with the key kept on the host (code and tests; real numbers need a key and Docker)
 
 ## Wave 3: production (post-hackathon)
