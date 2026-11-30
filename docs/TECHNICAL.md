@@ -172,6 +172,8 @@ Variation is produced by construction and proved by execution:
 | Feature writer, repair | Groq `openai/gpt-oss-120b` | OpenAI-compatible API; free tier, rate-limited; key host-only |
 | Ideator, critics, adversarial mutants, blind panel, red-team proposer, orchestrator | any OpenAI-compatible model via `CODEKILN_LLM_*` | proposals only; none was needed for the five packages except the writer |
 | Sandbox and grading | Harbor 0.25.x on Docker | `nop` must score 0.0, `oracle` 1.0, the judges' exact commands |
+| Editor integration (`codekiln mcp`) | `mcp` Python SDK `>=1.2,<2` (optional extra) | stdio server for Claude Code, Cursor and VS Code; its five tools return what the manifest check, planner or Harbor reported, never a model's claim; v2 renamed the API, so pinned |
+| Install and readiness | `uv`, `codekiln doctor` | one-line install per shell (README); `doctor` checks Python, git, Docker, buildx, compose, Harbor 0.25 and prints the exact fix |
 | Hardened re-grade | `codekiln verify-isolated` | fresh container, `--network none`, `--cap-drop ALL`, `no-new-privileges`, pids/memory/cpu caps |
 | Red team | `codekiln red-team` | four deterministic attacks (edit tests, read hidden, hardcode, tamper verifier). **Measured: all 20 attacks (4 x 5 packages) scored 0.0; no package blocked** (`samples/red_team/`) |
 | Explainer video narration | Windows offline voice + ffmpeg | no model, no credits |

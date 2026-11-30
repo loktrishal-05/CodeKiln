@@ -110,8 +110,10 @@ def test_ingest_profile_render_package_and_grade_multi_stack(
     assert tomllib.loads((pkg / "task.toml").read_text())["environment"]["network_mode"] == "no-network"
 
     for script in (pkg / "tests" / "test.sh", pkg / "solution" / "solve.sh"):
-        res = subprocess.run(["bash", "-n", str(script)], capture_output=True, text=True, check=False)
-        assert res.returncode == 0, res.stderr
+        res = subprocess.run(  # script on stdin: a Windows path means nothing to a WSL/Git bash
+            ["bash", "-n"], input=script.read_bytes(), capture_output=True, check=False
+        )
+        assert res.returncode == 0, res.stderr.decode()
 
     # Run the real emitted reward.py script on JUnit XML outputs (fail -> 0.0, pass -> 1.0).
     vout = tmp_path / f"vout-{stack_key}"
