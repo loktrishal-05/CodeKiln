@@ -16,7 +16,7 @@
 
 <p align="center">
   <a href="#results">Results</a> &middot; <a href="#system-design">System design</a> &middot; <a href="#architecture">Architecture</a> &middot; <a href="#system-flow">System flow</a> &middot;
-  <a href="#security-model">Security</a> &middot; <a href="#install">Install</a> &middot; <a href="docs/TECHNICAL.md">Technical notes</a>
+  <a href="#security-model">Security</a> &middot; <a href="#get-started">Get started</a> &middot; <a href="docs/TECHNICAL.md">Technical notes</a>
 </p>
 
 ---
@@ -110,6 +110,9 @@ flowchart TB
 
 The component view, down to the files: five clusters (intake and planning, task synthesis, trust and validation, packaging and evaluation, state and accounting) around the Harbor execution plane.
 
+<details>
+<summary><b>Show the component diagram</b></summary>
+
 ```mermaid
 flowchart LR
   OP(("Factory<br/>operator"))
@@ -197,9 +200,14 @@ flowchart LR
   STM -->|"persisted in"| DB
 ```
 
+</details>
+
 ## System flow
 
 One candidate, end to end. Its ledger status, not a model, picks each next stage, so a run can stop and resume anywhere. The package runs through **seven Harbor trials**: one original run (**A**) to record the regression set, three without the solution (**B**, the new tests must fail) and three with it (**C**, everything must pass); then wrong solutions and cheating agents that the tests must catch. A failed gate sends its real evidence back to the writer, at most twice, before the candidate is rejected with the exact reason.
+
+<details>
+<summary><b>Show the flow diagram</b></summary>
 
 ```mermaid
 flowchart TB
@@ -258,6 +266,8 @@ flowchart TB
   REJ -.-> LED
 ```
 
+</details>
+
 ## Security model
 
 | Boundary | Enforced by |
@@ -269,63 +279,29 @@ flowchart TB
 | Model output | Never trusted: edits checked against real files, diffs proved with `git apply --check`, verdicts from executed trials |
 | Integrity | SHA-256 manifest and atomic promotion; shipped packages verify byte-for-byte from Git |
 
-## Install
+## Limitations
 
-CodeKiln is a normal command-line tool, so it runs in any terminal: VS Code, Cursor, Windows Terminal, iTerm. Two steps: install [uv](https://docs.astral.sh/uv/) (it also fetches Python 3.12 for you), then install CodeKiln and Harbor from GitHub.
+- All five packages are difficulty **L2**; the planned L1 and L3 candidates did not survive the gates.
+- One repository so far; the planner and mutation operators are Python-specific.
+- Not yet measured: real-model solve rates, and the ideator's yield against the single writer.
+- A full model-driven `scripts/demo_run.sh` inside the Docker image needs an LLM key and has not been repeated. Verified there: `--dry-run`, and Harbor `nop` 0.0 / `oracle` 1.0 on a sample.
+- Licensed MIT (see `LICENSE`); the click code inside `samples/` keeps click's BSD-3 license.
 
-**1. Install uv** (skip if `uv --version` works)
+## Team and documentation
 
-| Terminal | Command |
+| Member | Focus |
 |---|---|
-| macOS / Linux (bash, zsh) | `curl -LsSf https://astral.sh/uv/install.sh \| sh` |
-| Windows PowerShell | `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 \| iex"` |
-| Windows Command Prompt (cmd) | `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 \| iex"` |
+| [Loktrishal K](https://github.com/loktrishal-05) | Pipeline core, synthesis, factory driver, real runs |
+| [Sanjjith B](https://github.com/Sanjjith27) | Synthesizer and ledgers, mutation probes, critics, evaluation |
+| [Harshavardhan K](https://github.com/Harsha-code-per) | Reports, dashboard, submission assets |
+| [Cholan Abhaynadh Kinnera](https://github.com/Cholan-kinnera) | Sandbox, Harbor runner, packaging, CI, red team, isolated verifier |
 
-Open a new terminal afterwards so `uv` is on your PATH.
+**Docs:** [Technical notes](docs/TECHNICAL.md) (design, measurements, manual-fix log) &middot; [SPEC](docs/SPEC.md) &middot; [ROADMAP](docs/ROADMAP.md) &middot; [CONTRIBUTING](CONTRIBUTING.md) &middot; [Samples](samples/README.md)
 
-**2. Install CodeKiln and Harbor** (identical in bash, zsh, PowerShell and cmd)
+## For contributors
 
-```
-uv tool install --python 3.12 "git+https://github.com/loktrishal-05/CodeKiln"
-uv tool install "harbor==0.25.*"
-codekiln doctor
-```
-
-`codekiln doctor` checks Python, git, Docker (running, `buildx`, `compose`), Harbor 0.25 and the optional LLM key, and prints the exact fix for anything missing. Update later with `uv tool upgrade codekiln`. Prefer pip? `pipx install "git+https://github.com/loktrishal-05/CodeKiln"` works too. Docker Desktop must be running to execute packages.
-
-**Judge quickstart: verify a shipped package in 3 commands, no LLM key**
-
-```
-git clone https://github.com/loktrishal-05/CodeKiln && cd CodeKiln
-harbor run -p samples/click-parse-bool -a nop    -k 1 -o runs/judge -y    # reward 0.0
-harbor run -p samples/click-parse-bool -a oracle -k 1 -o runs/judge -y    # reward 1.0
-```
-
-## Use it from your editor (MCP)
-
-`codekiln mcp` serves CodeKiln to an editor agent over the Model Context Protocol, so Claude Code, Cursor or VS Code can plan tasks, check packages and run the Harbor gate on the repo you have open. The agent proposes; the manifest check, planner and Harbor decide. No tool lets the calling model declare that a package passed.
-
-Install with the `mcp` extra (same command in bash, zsh, PowerShell and cmd), then register it once:
-
-```
-uv tool install --force --python 3.12 --from "codekiln[mcp] @ git+https://github.com/loktrishal-05/CodeKiln" codekiln
-```
-
-| Editor | Registration |
-|---|---|
-| Claude Code | `claude mcp add codekiln -- codekiln mcp` |
-| Cursor | `.cursor/mcp.json`: `{"mcpServers": {"codekiln": {"command": "codekiln", "args": ["mcp"]}}}` |
-| VS Code | `.vscode/mcp.json`: `{"servers": {"codekiln": {"type": "stdio", "command": "codekiln", "args": ["mcp"]}}}` |
-
-| Tool | What it does | Needs |
-|---|---|---|
-| `doctor` | Machine readiness with exact fixes | nothing |
-| `list_packages` | Packages under a folder, with category, difficulty, base commit, manifest integrity | nothing |
-| `check_integrity` | Byte-for-byte check of a package against its SHA-256 manifest | nothing |
-| `plan_tasks` | Plan candidate tasks for a repo and pin the commit | git |
-| `verify_package` | The 3-state Harbor gate: `nop` 0.0, `oracle` 1.0 | Docker, Harbor |
-
-## Develop
+<details>
+<summary><b>Develop, run the factory, Docker</b></summary>
 
 Requires Python 3.12+, Docker with `buildx`, and the Harbor CLI (`uv tool install "harbor==0.25.*"`). Docker and Harbor are only needed to *run* packages, not for the tests.
 
@@ -366,20 +342,88 @@ $D --env-file .env --entrypoint /opt/codekiln/scripts/demo_run.sh codekiln      
 
 Run `codekiln --help` for every command. On Windows, re-run `pip install -e ".[dev]"` after each `git pull`.
 
-## Limitations
+</details>
 
-- All five packages are difficulty **L2**; the planned L1 and L3 candidates did not survive the gates.
-- One repository so far. The planner and mutation operators are Python-specific.
-- Not yet measured: real-model solve rates (the blind panel and multi-model eval run named agents inside containers, which would need provider keys there) and the ideator's yield against the single writer.
-- `scripts/demo_run.sh` drives the same `factory` command that produced the shipped packages. Checked in the Docker image on Nov 30: `--dry-run`, and Harbor `nop` 0.0 / `oracle` 1.0 on a sample; a full model-driven run in the image needs a key and has not been repeated. Licensed MIT (see `LICENSE`); the click code inside `samples/` keeps click's BSD-3 license.
+## Get started
 
-## Team and documentation
+> **Works in any terminal**: VS Code, Cursor, Windows Terminal, iTerm. Docker Desktop must be running to execute packages.
 
-| Member | Focus |
-|---|---|
-| [Loktrishal K](https://github.com/loktrishal-05) | Pipeline core, synthesis, factory driver, real runs |
-| [Sanjjith B](https://github.com/Sanjjith27) | Synthesizer and ledgers, mutation probes, critics, evaluation |
-| [Harshavardhan K](https://github.com/Harsha-code-per) | Reports, dashboard, submission assets |
-| [Cholan Abhaynadh Kinnera](https://github.com/Cholan-kinnera) | Sandbox, Harbor runner, packaging, CI, red team, isolated verifier |
+### 1. Install `uv`
 
-**Docs:** [Technical notes](docs/TECHNICAL.md) (design, measurements, manual-fix log) &middot; [SPEC](docs/SPEC.md) &middot; [ROADMAP](docs/ROADMAP.md) &middot; [CONTRIBUTING](CONTRIBUTING.md) &middot; [Samples](samples/README.md)
+It also downloads Python 3.12 for you. Skip this if `uv --version` already works. Open a **new** terminal afterwards.
+
+**macOS / Linux** (bash, zsh)
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+**Windows PowerShell**
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
+
+**Windows Command Prompt (cmd)**
+
+```bat
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
+
+### 2. Install CodeKiln and Harbor
+
+The same three lines work in bash, zsh, PowerShell and cmd.
+
+```
+uv tool install --python 3.12 "git+https://github.com/loktrishal-05/CodeKiln"
+uv tool install "harbor==0.25.*"
+codekiln doctor
+```
+
+`codekiln doctor` checks Python, git, Docker (running, `buildx`, `compose`), Harbor 0.25 and the optional LLM key, and prints the exact fix for anything missing. Update later with `uv tool upgrade codekiln`. Prefer pip? `pipx install "git+https://github.com/loktrishal-05/CodeKiln"` works too.
+
+### 3. Verify a shipped package (no LLM key needed)
+
+```
+git clone https://github.com/loktrishal-05/CodeKiln && cd CodeKiln
+harbor run -p samples/click-parse-bool -a nop    -k 1 -o runs/judge -y    # reward 0.0
+harbor run -p samples/click-parse-bool -a oracle -k 1 -o runs/judge -y    # reward 1.0
+```
+
+### 4. Use it from your editor (MCP)
+
+`codekiln mcp` lets Claude Code, Cursor or VS Code plan tasks, check packages and run the Harbor gate on the repo you have open. The agent proposes; the manifest check, planner and Harbor decide. No tool lets the calling model declare that a package passed.
+
+Install with the `mcp` extra (same command in every shell):
+
+```
+uv tool install --force --python 3.12 --from "codekiln[mcp] @ git+https://github.com/loktrishal-05/CodeKiln" codekiln
+```
+
+Then register it once:
+
+**Claude Code**
+
+```bash
+claude mcp add codekiln -- codekiln mcp
+```
+
+**Cursor**: add to `.cursor/mcp.json`
+
+```json
+{ "mcpServers": { "codekiln": { "command": "codekiln", "args": ["mcp"] } } }
+```
+
+**VS Code**: add to `.vscode/mcp.json`
+
+```json
+{ "servers": { "codekiln": { "type": "stdio", "command": "codekiln", "args": ["mcp"] } } }
+```
+
+| Tool | What it does | Needs |
+|---|---|---|
+| `doctor` | Machine readiness with exact fixes | nothing |
+| `list_packages` | Packages with category, difficulty, base commit, manifest integrity | nothing |
+| `check_integrity` | Byte-for-byte check against the SHA-256 manifest | nothing |
+| `plan_tasks` | Plan candidate tasks for a repo and pin the commit | git |
+| `verify_package` | The 3-state Harbor gate: `nop` 0.0, `oracle` 1.0 | Docker, Harbor |
