@@ -269,7 +269,39 @@ flowchart TB
 | Model output | Never trusted: edits checked against real files, diffs proved with `git apply --check`, verdicts from executed trials |
 | Integrity | SHA-256 manifest and atomic promotion; shipped packages verify byte-for-byte from Git |
 
-## Quick start
+## Install
+
+CodeKiln is a normal command-line tool, so it runs in any terminal: VS Code, Cursor, Windows Terminal, iTerm. Two steps: install [uv](https://docs.astral.sh/uv/) (it also fetches Python 3.12 for you), then install CodeKiln and Harbor from GitHub.
+
+**1. Install uv** (skip if `uv --version` works)
+
+| Terminal | Command |
+|---|---|
+| macOS / Linux (bash, zsh) | `curl -LsSf https://astral.sh/uv/install.sh \| sh` |
+| Windows PowerShell | `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 \| iex"` |
+| Windows Command Prompt (cmd) | `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 \| iex"` |
+
+Open a new terminal afterwards so `uv` is on your PATH.
+
+**2. Install CodeKiln and Harbor** (identical in bash, zsh, PowerShell and cmd)
+
+```
+uv tool install --python 3.12 "git+https://github.com/loktrishal-05/CodeKiln"
+uv tool install "harbor==0.25.*"
+codekiln doctor
+```
+
+`codekiln doctor` checks Python, git, Docker (running, `buildx`, `compose`), Harbor 0.25 and the optional LLM key, and prints the exact fix for anything missing. Update later with `uv tool upgrade codekiln`. Prefer pip? `pipx install "git+https://github.com/loktrishal-05/CodeKiln"` works too. Docker Desktop must be running to execute packages.
+
+**Judge quickstart: verify a shipped package in 3 commands, no LLM key**
+
+```
+git clone https://github.com/loktrishal-05/CodeKiln && cd CodeKiln
+harbor run -p samples/click-parse-bool -a nop    -k 1 -o runs/judge -y    # reward 0.0
+harbor run -p samples/click-parse-bool -a oracle -k 1 -o runs/judge -y    # reward 1.0
+```
+
+## Develop
 
 Requires Python 3.12+, Docker with `buildx`, and the Harbor CLI (`uv tool install "harbor==0.25.*"`). Docker and Harbor are only needed to *run* packages, not for the tests.
 
