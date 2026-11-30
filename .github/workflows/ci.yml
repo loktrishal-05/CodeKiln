@@ -47,6 +47,8 @@ jobs:
       - name: Verify CLI help, non-root user, and clean env
         run: |
           docker run --rm codekiln-factory:ci --help >/dev/null
+          docker run --rm --entrypoint docker codekiln-factory:ci compose version  # Harbor shells out to it
+          docker run --rm --entrypoint harbor codekiln-factory:ci --version
           uid=$(docker run --rm --entrypoint id codekiln-factory:ci -u)
           test "$uid" != "0"
           ! docker run --rm --entrypoint env codekiln-factory:ci | grep -qE '^(ANTHROPIC_API_KEY|OPENAI_API_KEY|CODEKILN_LLM_API_KEY)=.'

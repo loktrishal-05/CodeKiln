@@ -93,7 +93,7 @@ print(row[0] if row and row[0] is not None else "")
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
   echo "==> Ingest & plan only ($REPO, slots=$SLOTS)"
-  "$CODEKILN_BIN" run "$REPO" --slots "$SLOTS" --max-budget-usd "$MAX_BUDGET_USD" --workdir "$WORKSPACES_DIR"
+  "$CODEKILN_BIN" run "$REPO" --commit "$COMMIT" --slots "$SLOTS" --max-budget-usd "$MAX_BUDGET_USD" --workdir "$WORKSPACES_DIR"
   RUN_ID="$(latest_run_id)"
   if [[ -z "$RUN_ID" ]]; then
     echo "error: no factory_runs row created in $DB_PATH" >&2
