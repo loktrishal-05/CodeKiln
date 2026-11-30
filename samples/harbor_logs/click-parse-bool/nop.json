@@ -9,6 +9,6 @@
   "tests/test_parse_bool.py::test_none_uses_default_when_omitted": "failed",
   "tests/test_parse_bool.py::test_string_truthy_and_falsy": "failed"
  },
- "pass_to_pass_total": 2435,
+ "pass_to_pass_total": 2434,
  "pass_to_pass_passed": 2434
 }

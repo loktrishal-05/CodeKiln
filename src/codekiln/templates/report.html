@@ -67,6 +67,16 @@
                   background: #fff; }
   .graveyard .who { color: var(--muted); margin-right: 0.5rem; }
 
+  details.trace { background: #fff; border-left: 3px solid var(--brick); padding: 0.5rem 0.75rem;
+                  margin-bottom: 0.4rem; max-width: 60rem; }
+  details.trace[open] { border-left-color: var(--pass); }
+  .steps { margin: 0.5rem 0 0; padding-left: 1.5rem; }
+  .steps > li { padding: 0.35rem 0; border-bottom: 1px solid var(--rule); }
+  .steps > li:last-child { border-bottom: 0; }
+  .step { margin: 0 0 0.15rem; }
+  .who { color: var(--muted); font-size: 0.9rem; margin-left: 0.4rem; }
+  .probes { margin: 0.3rem 0 0; padding-left: 1.1rem; font-size: 0.95rem; }
+
   :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
   footer { margin-top: 3rem; color: var(--muted); font-size: 0.9rem; }
   @media (max-width: 40rem) {

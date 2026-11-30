@@ -938,8 +938,14 @@ def report(
     packages: Path = Path("packages"),
     matrix: Path = Path("variation_matrix.json"),
     out: Path = Path("reports/factory_report.html"),
+    decisions: Path | None = None,
+    ledger_csv: Path | None = None,
 ) -> None:
-    """Build the static HTML dashboard for RUN_ID (one offline file, no JS)."""
+    """Build the static HTML dashboard for RUN_ID (one offline file, no JS).
+
+    DECISIONS is the factory's orchestrator_decisions.json; LEDGER_CSV the billing ledger. Both feed the
+    per-task agent trace and are optional.
+    """
     from codekiln.db import connect
     from codekiln.evaluation.report_builder import build_report
 
@@ -947,7 +953,8 @@ def report(
         typer.echo(f"No ledger at {db}. Run `codekiln run <repo>` first.", err=True)
         raise typer.Exit(2)
     try:
-        html = build_report(connect(str(db)), run_id, packages if packages.is_dir() else None, matrix)
+        html = build_report(connect(str(db)), run_id, packages if packages.is_dir() else None, matrix,
+                            decisions, ledger_csv)
     except ValueError as e:
         typer.echo(str(e), err=True)
         raise typer.Exit(2) from e
