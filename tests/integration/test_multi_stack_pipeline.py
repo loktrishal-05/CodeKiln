@@ -33,6 +33,14 @@ def _git_commit_all(repo: Path, message: str = "init") -> str:
     return res.stdout.strip()
 
 
+def _bash_works() -> bool:
+    """False on a Windows runner whose `bash` is the WSL stub with no distro installed."""
+    try:
+        return subprocess.run(["bash", "-c", "true"], capture_output=True, check=False).returncode == 0
+    except OSError:
+        return False
+
+
 @pytest.mark.parametrize(
     ("stack_key", "repo_url", "test_file", "f2p_id", "p2p_id", "diff_file"),
     [
@@ -109,7 +117,7 @@ def test_ingest_profile_render_package_and_grade_multi_stack(
     )
     assert tomllib.loads((pkg / "task.toml").read_text())["environment"]["network_mode"] == "no-network"
 
-    for script in (pkg / "tests" / "test.sh", pkg / "solution" / "solve.sh"):
+    for script in (pkg / "tests" / "test.sh", pkg / "solution" / "solve.sh") if _bash_works() else ():
         res = subprocess.run(  # script on stdin: a Windows path means nothing to a WSL/Git bash
             ["bash", "-n"], input=script.read_bytes(), capture_output=True, check=False
         )

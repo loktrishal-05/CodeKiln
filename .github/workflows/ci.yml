@@ -37,6 +37,45 @@ jobs:
       - run: mypy
       - run: pytest
 
+  package:
+    # What a `uv tool install git+...` user actually gets: the wheel, in a clean env, with its templates.
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the wheel
+        run: |
+          pip install build
+          python -m build --wheel
+      - name: Install it in a clean venv and run it
+        run: |
+          python -m venv /tmp/clean
+          /tmp/clean/bin/pip install dist/*.whl
+          /tmp/clean/bin/codekiln --help >/dev/null
+          /tmp/clean/bin/python -c "from importlib.resources import files; t = files('codekiln.templates'); assert t.joinpath('report.html').is_file(); assert t.joinpath('harbor').is_dir()"
+
+  tests-os:
+    # Windows and macOS: the install commands in the README promise both.
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - run: ruff check .
+      - run: mypy
+      - run: pytest
+
   docker-smoke:
     needs: check
     runs-on: ubuntu-latest

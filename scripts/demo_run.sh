@@ -98,7 +98,7 @@ print(row[0] if row and row[0] is not None else "")
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
   echo "==> Ingest & plan only ($REPO, slots=$SLOTS)"
-  "$CODEKILN_BIN" run "$REPO" "${PIN[@]}" --slots "$SLOTS" --max-budget-usd "$MAX_BUDGET_USD" --workdir "$WORKSPACES_DIR"
+  "$CODEKILN_BIN" run "$REPO" ${PIN[@]+"${PIN[@]}"} --slots "$SLOTS" --max-budget-usd "$MAX_BUDGET_USD" --workdir "$WORKSPACES_DIR"
   RUN_ID="$(latest_run_id)"
   if [[ -z "$RUN_ID" ]]; then
     echo "error: no factory_runs row created in $DB_PATH" >&2
@@ -128,7 +128,7 @@ echo "==> [1/3] Factory: plan, synthesize, gate, probe, repair, package ($REPO @
 # factory exits 1 when any candidate was rejected, which is normal (5 of 8 packaged in a real run);
 # success is judged by what was packaged, below.
 "$CODEKILN_BIN" factory "$REPO" \
-  "${PIN[@]}" --slots "$SLOTS" --runs "$RUNS" \
+  ${PIN[@]+"${PIN[@]}"} --slots "$SLOTS" --runs "$RUNS" \
   --workdir "$WORKSPACES_DIR" --work "$WORK_DIR" --dest "$PACKAGES_DIR" \
   --db "$DB_PATH" --model "$MODEL" --max-budget-usd "$MAX_BUDGET_USD" --ledger-csv "$LEDGER_CSV" || true
 
