@@ -315,7 +315,7 @@ Run `codekiln --help` for every command. On Windows, re-run `pip install -e ".[d
 - All five packages are difficulty **L2**; the planned L1 and L3 candidates did not survive the gates.
 - One repository so far. The planner and mutation operators are Python-specific.
 - Not yet measured: real-model solve rates (the blind panel and multi-model eval run named agents inside containers, which would need provider keys there) and the ideator's yield against the single writer.
-- `scripts/demo_run.sh` drives the same `factory` command that produced the shipped packages. Checked in the Docker image on Nov 30: `--dry-run`, and Harbor `nop` 0.0 / `oracle` 1.0 on a sample; a full model-driven run in the image needs a key and has not been repeated. No license file has been added yet.
+- `scripts/demo_run.sh` drives the same `factory` command that produced the shipped packages. Checked in the Docker image on Nov 30: `--dry-run`, and Harbor `nop` 0.0 / `oracle` 1.0 on a sample; a full model-driven run in the image needs a key and has not been repeated. Licensed MIT (see `LICENSE`); the click code inside `samples/` keeps click's BSD-3 license.
 
 ## Team and documentation
 

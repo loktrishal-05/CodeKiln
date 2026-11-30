@@ -4,6 +4,8 @@ version = "0.1.0"
 description = "Factory that turns a working repo into validated feature-development tasks for evaluating AI coding systems."
 readme = "README.md"
 requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = [
   "typer>=0.12",
   "pydantic-settings>=2.3",
