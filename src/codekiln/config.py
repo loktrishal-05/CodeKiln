@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     llm_base_url: str = "https://api.openai.com/v1"
     llm_api_key: str = ""
     llm_model: str = "gpt-4o-mini"
+    llm_reasoning_effort: str = ""
     sandbox_memory: str = "4g"
     sandbox_cpus: int = 2
     sandbox_timeout_s: int = 120

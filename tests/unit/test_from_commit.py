@@ -93,3 +93,15 @@ def test_cli_stages_a_package_ready_for_verify(tmp_path: Path) -> None:
         "tests/test_lib.py::test_shout"]
     base = _git(root, "rev-parse", f"{sha}^1")
     assert base in (task / "task.toml").read_text(encoding="utf-8")
+
+
+def test_cli_stages_local_repo_without_remote_origin(tmp_path: Path) -> None:
+    root = _repo(tmp_path)
+    sha = _feature(root)
+    res = CliRunner().invoke(app, ["from-commit", str(root), sha, "--out", str(tmp_path / "stage")])
+    assert res.exit_code == 0, res.output
+    task = tmp_path / "stage" / "add-shout-helper"
+    assert (task / "environment" / "base" / "lib.py").is_file()
+    assert not (task / "environment" / "base" / ".git").exists()
+    assert "COPY base/ ." in (task / "environment" / "Dockerfile").read_text(encoding="utf-8")
+    assert "local://r" in (task / "task.toml").read_text(encoding="utf-8")

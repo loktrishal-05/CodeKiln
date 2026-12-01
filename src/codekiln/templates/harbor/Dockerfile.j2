@@ -6,8 +6,17 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-# Clone at the pinned commit, then re-init as ONE orphan commit so the agent cannot read
-# upstream history. Editable install: tests must import the code the agent edits in /app/src.
+# Clone at the pinned commit (or copy archived base for a local repo), then re-init as ONE
+# orphan commit so the agent cannot read upstream history. Editable install for /app/src.
+{% if local_base | default(false) %}
+COPY base/ .
+RUN rm -rf .git \
+    && git init --quiet \
+    && git add -A \
+    && git -c user.name=codekiln -c user.email=codekiln@localhost commit --quiet -m "base {{ base_commit }}" \
+    && if [ -f pyproject.toml ] || [ -f setup.py ] || [ -f setup.cfg ]; then pip install --no-cache-dir -e .; fi \
+    && pip install --no-cache-dir pytest=={{ pytest_version }}
+{% else %}
 RUN git clone --quiet {{ repo_url }} . \
     && git checkout --quiet {{ base_commit }} \
     && rm -rf .git \
@@ -15,3 +24,4 @@ RUN git clone --quiet {{ repo_url }} . \
     && git add -A \
     && git -c user.name=codekiln -c user.email=codekiln@localhost commit --quiet -m "base {{ base_commit }}" \
     && pip install --no-cache-dir -e . pytest=={{ pytest_version }}
+{% endif %}
