@@ -122,3 +122,24 @@ def test_watch_stages_new_commits_once_and_skips_non_features(tmp_path: Path) ->
     assert "2 new commit(s), 1 staged" in res.output
     again = cli()  # cursor advanced: nothing to do
     assert "0 new commit(s), 0 staged" in again.output
+
+
+def test_polish_keeps_gated_rewrite_and_falls_back_on_a_bad_one(tmp_path: Path) -> None:
+    from codekiln.synthesis.polish import polish_instruction
+
+    spec = draft_spec(root := _repo(tmp_path), _feature(root))
+    good = "```markdown\n# Add shout\n\nAdd `shout` to lib.\n\n- REQ-1: shout upper-cases and adds a bang\n```"
+    out, kept = polish_instruction(spec, lambda m: good)
+    assert kept is None and out.instruction.startswith("# Add shout") and out.f2p == spec.f2p
+    out, kept = polish_instruction(spec, lambda m: "Just make it shout.")  # drops REQ-1
+    assert out is spec and kept and "REQ-1" in kept
+
+
+def test_polish_refuses_a_remote_model_host_without_allow_egress(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = _repo(tmp_path)
+    sha = _feature(root)
+    monkeypatch.setenv("CODEKILN_LLM_API_KEY", "k")
+    monkeypatch.setenv("CODEKILN_LLM_BASE_URL", "https://llm.example.com/v1")
+    monkeypatch.setenv("CODEKILN_LLM_MODEL", "m")
+    res = CliRunner().invoke(app, ["from-commit", str(root), sha, "--out", str(tmp_path / "s"), "--polish"])
+    assert res.exit_code == 2 and "llm.example.com" in res.output

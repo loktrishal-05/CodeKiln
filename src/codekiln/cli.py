@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING, Annotated, Protocol
 import typer
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from codekiln.synthesis.llm_router import ModelConfig
     from codekiln.synthesis.models import FeatureSpec
 
@@ -540,13 +542,36 @@ def ideate(
         raise typer.Exit(1)
 
 
-def _stage_commit(repo: Path, commit: str, out: Path, repo_url: str | None, license: str) -> tuple["FeatureSpec", Path]:
+def _polisher(allow_egress: list[str] | None) -> "Callable[[list[dict[str, str]]], str]":
+    """Model call for the instruction polish; remote hosts need --allow-egress (the text is your own history)."""
+    from codekiln.privacy import PrivacyError, check_egress
+    from codekiln.synthesis.llm_router import RouterError, complete, http_post
+
+    try:
+        config = _model_config(Settings())
+        check_egress(config.base_url, allow_egress or ())
+    except (RouterError, PrivacyError) as e:
+        typer.echo(f"--polish: {e}", err=True)
+        raise typer.Exit(2) from e
+    # ponytail: one short call per commit, not metered by the billing ledger; meter it if loops get big
+    return lambda messages: complete(config, messages, http_post)
+
+
+def _stage_commit(
+    repo: Path, commit: str, out: Path, repo_url: str | None, license: str,
+    polish: "Callable[[list[dict[str, str]]], str] | None" = None,
+) -> tuple["FeatureSpec", Path]:
     import subprocess
 
     from codekiln.synthesis.emit import write_package
     from codekiln.synthesis.from_commit import base_of, draft_spec
+    from codekiln.synthesis.polish import polish_instruction
 
     spec = draft_spec(repo, commit)
+    if polish:
+        spec, kept = polish_instruction(spec, polish)
+        if kept:
+            typer.echo(kept, err=True)
     url = repo_url or subprocess.run(
         ["git", "config", "--get", "remote.origin.url"], cwd=repo, capture_output=True, text=True, check=False,
     ).stdout.strip() or str(repo.resolve())
@@ -560,6 +585,8 @@ def from_commit(
     out: Path = Path("staging"),
     repo_url: str | None = typer.Option(None, help="URL the task container clones (default: REPO's origin)."),
     license: str = "NOASSERTION",
+    polish: bool = typer.Option(False, help="Have the configured model rewrite instruction.md (gated, draft kept on failure)."),
+    allow_egress: Annotated[list[str] | None, typer.Option(help="With --polish: a remote model host allowed to see the commit text.")] = None,
 ) -> None:
     """Draft a task from a real feature COMMIT in REPO (its parent is the base) and stage it for `verify`.
 
@@ -571,7 +598,7 @@ def from_commit(
     from codekiln.synthesis.models import SynthesisError
 
     try:
-        spec, task = _stage_commit(repo, commit, out, repo_url, license)
+        spec, task = _stage_commit(repo, commit, out, repo_url, license, _polisher(allow_egress) if polish else None)
     except (SynthesisError, OSError, ValueError) as e:
         typer.echo(f"from-commit failed: {e}", err=True)
         raise typer.Exit(2) from e
@@ -587,6 +614,8 @@ def watch(
     state: Annotated[Path | None, typer.Option(help="Cursor file (default: OUT/.watch): the last commit seen.")] = None,
     repo_url: str | None = typer.Option(None, help="URL the task container clones (default: REPO's origin)."),
     license: str = "NOASSERTION",
+    polish: bool = typer.Option(False, help="Have the configured model rewrite each instruction.md (gated)."),
+    allow_egress: Annotated[list[str] | None, typer.Option(help="With --polish: a remote model host allowed to see the commit text.")] = None,
 ) -> None:
     """One pass of the PR-to-benchmark loop: stage a task for each new first-parent commit on BRANCH.
 
@@ -598,6 +627,7 @@ def watch(
     from codekiln.synthesis.models import SynthesisError
 
     cursor = state or out / ".watch"
+    polisher = _polisher(allow_egress) if polish else None
     try:
         since = cursor.read_text(encoding="utf-8").strip() if cursor.exists() else None
         shas = new_commits(repo, since or None, branch)
@@ -607,7 +637,7 @@ def watch(
     staged = 0
     for sha in shas:
         try:
-            spec, task = _stage_commit(repo, sha, out, repo_url, license)
+            spec, task = _stage_commit(repo, sha, out, repo_url, license, polisher)
             typer.echo(f"{sha[:12]} staged {spec.task} -> {task}")
             staged += 1
         except (SynthesisError, OSError, ValueError) as e:
