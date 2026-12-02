@@ -16,13 +16,16 @@ OVERLAP = 0.5  # off-diagonal reward above this = the two tasks overlap (docs/SP
 def run_matrix(tasks: list[Path], work: Path, runner: Runner) -> dict[str, Any]:
     dataset = work / "matrix_dataset"
     shutil.rmtree(dataset, ignore_errors=True)
-    for i, sol in enumerate(tasks):
-        for j, tst in enumerate(tasks):
-            d = dataset / f"s{i}-t{j}"
-            shutil.copytree(tst, d)
-            shutil.rmtree(d / "solution")
-            shutil.copytree(sol / "solution", d / "solution")
-    got = runner(dataset)
+    try:
+        for i, sol in enumerate(tasks):
+            for j, tst in enumerate(tasks):
+                d = dataset / f"s{i}-t{j}"
+                shutil.copytree(tst, d)
+                shutil.rmtree(d / "solution")
+                shutil.copytree(sol / "solution", d / "solution")
+        got = runner(dataset)
+    finally:
+        shutil.rmtree(dataset, ignore_errors=True)
     n, names = len(tasks), [t.name for t in tasks]
     reward = [[got.get(f"s{i}-t{j}") for j in range(n)] for i in range(n)]
     overlaps = [

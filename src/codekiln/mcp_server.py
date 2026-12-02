@@ -54,7 +54,7 @@ def verify_package(package: str, runs: int = 1, work: str = "runs/mcp-verify") -
     from codekiln.validation.verify import verify_package as gate
 
     p = _package(package)
-    result = gate(p, Path(work), runs=runs, run=lambda t, o, a: harbor_runner.run(t, o, a, 4))
+    result = gate(p, Path(work), runs=runs, run=harbor_runner.run)
     return {"package": p.name, "ok": result.ok, "state": result.state.value, "reason": result.reason,
             "p2p_tests": len(result.p2p), "quarantined": list(result.quarantined), "trials": result.trials}
 

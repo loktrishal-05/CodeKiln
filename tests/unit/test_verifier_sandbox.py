@@ -1,5 +1,6 @@
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -119,6 +120,32 @@ def test_verify_in_separate_container_builds_and_reads_verifier_outputs(tmp_path
     assert res.results == {REQ1: "passed", REQ2: "passed"}
     assert res.image == verifier_image_tag(task)
     assert [c[0] for c in calls] == ["image", "build", "run"]
+
+
+def test_verifier_image_tag_reuses_identical_environments(tmp_path: Path) -> None:
+    a = _staged(tmp_path, "task-alpha")
+    b = _staged(tmp_path, "task-beta")
+    assert verifier_image_tag(a) == verifier_image_tag(b)
+
+
+def test_verify_in_separate_container_makes_output_dir_writable(tmp_path: Path) -> None:
+    task = _staged(tmp_path)
+    seen_mode: list[int] = []
+
+    def fake_docker(args: list[str], _timeout: int | None) -> subprocess.CompletedProcess[str]:
+        if args[:2] == ["image", "inspect"]:
+            return _cp(args, 0, stdout="sha256:abc\n")
+        if args[0] == "run":
+            mounts = [args[i + 1] for i, a in enumerate(args) if a == "-v"]
+            vout = Path(next(m for m in mounts if ":/logs/verifier:rw" in m).split(":/logs/verifier:rw")[0])
+            seen_mode.append(vout.stat().st_mode & 0o777)
+            (vout / "reward.txt").write_text("1.0", encoding="utf-8")
+            (vout / "results.json").write_text(json.dumps({REQ1: "passed", REQ2: "passed"}), encoding="utf-8")
+            return _cp(args, 0)
+        raise AssertionError(f"unexpected docker args: {args}")
+
+    res = verify_in_separate_container(task, DIFF, tmp_path / "work", runner=fake_docker)
+    assert res.ok and (seen_mode[0] == 0o777 or sys.platform == "win32")
 
 
 def test_extract_agent_diff_and_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

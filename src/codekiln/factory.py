@@ -62,6 +62,7 @@ class Context:
     workspace: Path | None = None
     repo: str = ""
     commit: str = ""
+    concurrency: int | None = None
 
 
 def _reject(con: sqlite3.Connection, cid: int, reason: str) -> None:
@@ -91,7 +92,8 @@ def _probe(ctx: Context, cid: int, package: Path) -> None:
                     + ", ".join(sorted({h.marker for h in report.hits})))
             return
     dossier = probe_package(
-        package, ctx.work / "probes", run=ctx.probe_run, threshold=Settings().mutant_kill_threshold
+        package, ctx.work / "probes", run=ctx.probe_run, threshold=Settings().mutant_kill_threshold,
+        concurrency=ctx.concurrency,
     )
     write_dossier(package / "mutation_dossier.json", dossier)  # travels with the sealed package
     if dossier.ok:
@@ -197,6 +199,7 @@ def run_factory(
     chooser: Chooser | None = None,
     workspace: Path | None = None,
     corpus: Sequence[Path] = (),
+    concurrency: int | None = None,
 ) -> FactorySummary:
     """Drive every candidate of RUN_ID as far as its gates allow; safe to call again to resume."""
     out = FactorySummary()
@@ -206,9 +209,10 @@ def run_factory(
     repo, commit = con.execute(
         "SELECT r.url, r.base_commit FROM factory_runs f JOIN repositories r ON r.id = f.repo_id WHERE f.id = ?",
         (run_id,)).fetchone()
+    eff_verify = verify_run or (lambda task, p_out, agent: harbor_runner.run(task, p_out, agent, concurrency))
     ctx = Context(con, db, work, dest, runs, model,
-                  cost_usd=0.0, verify_run=verify_run or harbor_runner.run, probe_run=probe_run, corpus=corpus,
-                  writer=writer, workspace=workspace, repo=repo, commit=commit)
+                  cost_usd=0.0, verify_run=eff_verify, probe_run=probe_run, corpus=corpus,
+                  writer=writer, workspace=workspace, repo=repo, commit=commit, concurrency=concurrency)
     ids = [r[0] for r in con.execute("SELECT id FROM task_candidates WHERE run_id = ? ORDER BY id", (run_id,))]
     stuck: set[int] = set()  # a gate that did not move its candidate is not retried in this call
     while out.steps < max_steps:

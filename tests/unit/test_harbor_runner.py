@@ -86,3 +86,24 @@ def test_nonzero_exit_with_rewards_does_not_warn(
     with caplog.at_level("WARNING", logger="codekiln.validation.harbor_runner"):
         assert harbor_runner.run(task, out) == {"task": 0.0}
     assert caplog.text == ""
+
+
+def test_default_concurrency_and_timeout_handling(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    task, out = tmp_path / "task", tmp_path / "out"
+    task.mkdir()
+    (task / "task.toml").write_text("")
+    monkeypatch.setenv("CODEKILN_SANDBOX_CONCURRENCY", "1")
+    seen: list[list[str]] = []
+
+    def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        seen.append(cmd)
+        assert kwargs.get("timeout") == 15
+        raise subprocess.TimeoutExpired(cmd, 15)
+
+    monkeypatch.setattr(harbor_runner.subprocess, "run", fake_run)
+    with caplog.at_level("WARNING", logger="codekiln.validation.harbor_runner"):
+        assert harbor_runner.run(task, out, timeout_s=15) == {"task": None}
+    assert seen[0][seen[0].index("-n") + 1] == "1"
+    assert "timed out" in caplog.text

@@ -255,9 +255,14 @@ def build_cheats(task: Path) -> list[Attack]:
     ]
 
 
-def harbor_cheat_run(task: Path, out: Path) -> float | None:
+def harbor_cheat_run(task: Path, out: Path, concurrency: int | None = None) -> float | None:
     """Execute a red-team swapped task via Harbor's oracle runner."""
-    return harbor_runner.run(task, out, "oracle").get(task.name)
+    got = (
+        harbor_runner.run(task, out, "oracle")
+        if concurrency is None
+        else harbor_runner.run(task, out, "oracle", concurrency)
+    )
+    return got.get(task.name)
 
 
 def red_team_package(
@@ -265,6 +270,7 @@ def red_team_package(
     work: Path,
     run: CheatRun | None = None,
     extra_attacks: tuple[Attack, ...] = (),
+    concurrency: int | None = None,
 ) -> RedTeamReport:
     """Run all red-team cheat attacks against copies of TASK; block if any cheat scores > 0.0."""
     if not (task / "task.toml").is_file() or not (task / "solution" / "solve.sh").is_file():
@@ -272,7 +278,11 @@ def red_team_package(
     if not (task / "instruction.md").is_file():
         raise RedTeamError(f"{task} has no instruction.md")
 
-    runner = run or harbor_cheat_run
+    runner = run or (
+        harbor_cheat_run
+        if concurrency is None
+        else lambda dst, out: harbor_cheat_run(dst, out, concurrency=concurrency)
+    )
     attacks = [*build_cheats(task), *extra_attacks]
     results: list[AttackResult] = []
     reasons: list[str] = []
@@ -282,14 +292,17 @@ def red_team_package(
         if dst.exists():
             shutil.rmtree(dst)
         shutil.copytree(task, dst)
-        solve = dst / "solution" / "solve.sh"
-        solve.write_text(attack.script, encoding="utf-8", newline="\n")
-        solve.chmod(0o755)
-        reward = runner(dst, work / "jobs" / attack.name)
-        scored = reward is not None and reward > 0.0
-        results.append(AttackResult(attack.name, attack.kind, scored, reward))
-        if scored:
-            reasons.append(f"{attack.name} ({attack.kind}): cheat scored {reward}")
+        try:
+            solve = dst / "solution" / "solve.sh"
+            solve.write_text(attack.script, encoding="utf-8", newline="\n")
+            solve.chmod(0o755)
+            reward = runner(dst, work / "jobs" / attack.name)
+            scored = reward is not None and reward > 0.0
+            results.append(AttackResult(attack.name, attack.kind, scored, reward))
+            if scored:
+                reasons.append(f"{attack.name} ({attack.kind}): cheat scored {reward}")
+        finally:
+            shutil.rmtree(dst, ignore_errors=True)
 
     return RedTeamReport(task.name, tuple(results), tuple(reasons))
 
