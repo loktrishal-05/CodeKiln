@@ -129,3 +129,17 @@ def test_login_validation_does_not_echo_token(tmp_path: Path) -> None:
     c = _client(tmp_path)
     response = c.post("/login", json={"token": [TOKEN]})
     assert response.status_code == 422 and TOKEN not in response.text
+
+
+def test_cancel_queued_job_enforces_ownership_and_state(tmp_path: Path) -> None:
+    c = _client(tmp_path)
+    with closing(connect(str(tmp_path / "l.sqlite"))) as con:
+        alice = create_user(con, "alice", "user")
+        bob = create_user(con, "bob", "user")
+    ah = {"Authorization": f"Bearer {alice}"}
+    bh = {"Authorization": f"Bearer {bob}"}
+    jid = c.post("/api/jobs", headers=ah, json={"repo": REPO}).json()["job_id"]
+    assert c.post(f"/api/jobs/{jid}/cancel", headers=bh).status_code == 404
+    cancelled = c.post(f"/api/jobs/{jid}/cancel", headers=ah)
+    assert cancelled.status_code == 200 and cancelled.json()["status"] == "CANCELLED"
+    assert c.post(f"/api/jobs/{jid}/cancel", headers=ah).status_code == 409

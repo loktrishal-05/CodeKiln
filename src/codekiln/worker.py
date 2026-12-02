@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from codekiln import jobs
+from codekiln.config import Settings
 from codekiln.db import connect
 
 Runner = Callable[[list[str], dict[str, str], int], tuple[int, str]]
@@ -21,8 +22,10 @@ _BOOT = "from codekiln.cli import app; app()"
 
 
 def build_cmd(job: dict[str, Any], db: Path) -> list[str]:
+    concurrency = max(1, Settings().sandbox_concurrency)
     cmd = [sys.executable, "-c", _BOOT, "factory", job["repo"], "--slots", str(job["slots"]),
-           "--max-budget-usd", str(job["max_budget_usd"]), "--db", str(db)]
+           "--max-budget-usd", str(job["max_budget_usd"]), "--db", str(db),
+           "--concurrency", str(concurrency)]
     if job.get("commit_sha"):
         cmd += ["--commit", job["commit_sha"]]
     return cmd

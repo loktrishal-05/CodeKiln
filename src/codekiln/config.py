@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     sandbox_memory: str = "4g"
     sandbox_cpus: int = 2
     sandbox_timeout_s: int = 120
+    sandbox_concurrency: int = 1
+    harbor_timeout_s: int = 900
     sandbox_backend: str = "docker"
     flake_runs: int = 3
     mutant_kill_threshold: float = 0.8

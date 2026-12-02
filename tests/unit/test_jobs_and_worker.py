@@ -100,3 +100,4 @@ def test_serve_once_drains_the_queue(tmp_path: Path) -> None:
 def test_build_cmd_omits_commit_when_unpinned(tmp_path: Path) -> None:
     cmd = build_cmd({"repo": REPO, "slots": 2, "max_budget_usd": 1.0, "commit_sha": None}, tmp_path / "l.sqlite")
     assert "--commit" not in cmd and cmd[3:5] == ["factory", REPO]
+    assert "--concurrency" in cmd

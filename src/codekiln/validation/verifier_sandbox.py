@@ -111,12 +111,16 @@ def extract_agent_diff(trial_dir: Path) -> str:
 
 
 def verifier_image_tag(task: Path) -> str:
-    df = task / "environment" / "Dockerfile"
+    """Content-addressed tag from environment/ files so tasks on the same base env share one image."""
+    env_dir = task / "environment"
+    df = env_dir / "Dockerfile"
     if not df.is_file():
         raise VerifierError(f"{task} has no environment/Dockerfile")
-    digest = hashlib.sha256(df.read_bytes()).hexdigest()[:12]
-    slug = re.sub(r"[^a-z0-9_.-]", "-", task.name.lower()).strip("-") or "task"
-    return f"codekiln/verifier:{slug}-{digest}"
+    hasher = hashlib.sha256()
+    for item in sorted(p for p in env_dir.rglob("*") if p.is_file()):
+        rel = item.relative_to(env_dir).as_posix().encode("utf-8")
+        hasher.update(rel + b"\0" + item.read_bytes() + b"\0")
+    return f"codekiln/verifier:env-{hasher.hexdigest()[:12]}"
 
 
 def ensure_verifier_image(
@@ -226,6 +230,9 @@ def verify_in_separate_container(
         vout = tmp_path / "out"
         vin.mkdir()
         vout.mkdir()
+        # --cap-drop ALL drops CAP_DAC_OVERRIDE on Linux, so container root cannot write to a 0755
+        # directory owned by the host UID; world-writable inside the 0700 tempdir stays private on host.
+        vout.chmod(0o777)
         (vin / "agent.diff").write_text(agent_diff, encoding="utf-8", newline="\n")
         shutil.copytree(task / "tests", vin / "tests")
 

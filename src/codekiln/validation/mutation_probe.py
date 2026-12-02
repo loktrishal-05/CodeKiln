@@ -121,12 +121,15 @@ def probe_package(
     run: ProbeRun | None = None,
     threshold: float = 0.8,
     extra_mutants: tuple[Mutant, ...] = (),
+    concurrency: int | None = None,
 ) -> Dossier:
     """Run every mutant (including model-written ones) against a copy of TASK."""
     diff_file = task / "solution" / "reference.diff"
     if not diff_file.is_file() or not (task / "task.toml").is_file():
         raise ProbeError(f"{task} is not a Harbor task package")
-    runner = run or harbor_probe
+    runner = run or (
+        harbor_probe if concurrency is None else lambda dst, out: harbor_probe(dst, out, concurrency=concurrency)
+    )
     results: list[ProbeResult] = []
     mutants = [*build_mutants(diff_file.read_text(encoding="utf-8")), *extra_mutants]
     for m in mutants:
@@ -134,17 +137,25 @@ def probe_package(
         if dst.exists():
             shutil.rmtree(dst)
         shutil.copytree(task, dst)
-        (dst / "solution" / "reference.diff").write_text(m.diff, encoding="utf-8", newline="\n")
-        if bad := patch_problem(m.diff):  # an unapplicable patch would falsely count as killed
-            raise ProbeError(f"internal: mutant {m.name} is not a valid patch: {bad}")
-        reward = runner(dst, work / "jobs" / m.name)
-        results.append(ProbeResult(m.name, m.kind, reward is not None and reward < 1.0, reward))
+        try:
+            (dst / "solution" / "reference.diff").write_text(m.diff, encoding="utf-8", newline="\n")
+            if bad := patch_problem(m.diff):  # an unapplicable patch would falsely count as killed
+                raise ProbeError(f"internal: mutant {m.name} is not a valid patch: {bad}")
+            reward = runner(dst, work / "jobs" / m.name)
+            results.append(ProbeResult(m.name, m.kind, reward is not None and reward < 1.0, reward))
+        finally:
+            shutil.rmtree(dst, ignore_errors=True)
     return _dossier(task.name, tuple(results), threshold)
 
 
-def harbor_probe(task: Path, out: Path) -> float | None:
+def harbor_probe(task: Path, out: Path, concurrency: int | None = None) -> float | None:
     """Oracle agent on the mutated reference diff: reward 1.0 means the mutant survived."""
-    return harbor_runner.run(task, out, "oracle").get(task.name)
+    got = (
+        harbor_runner.run(task, out, "oracle")
+        if concurrency is None
+        else harbor_runner.run(task, out, "oracle", concurrency)
+    )
+    return got.get(task.name)
 
 
 def write_dossier(path: Path, dossier: Dossier) -> Path:

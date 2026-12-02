@@ -172,6 +172,16 @@ def create_app(db: Path, token: str, ledger_csv: Path | None = None, budget_cap:
             raise HTTPException(status_code=404, detail=f"job {job_id} not found")
         return job
 
+    @app.post("/api/jobs/{job_id}/cancel")
+    def cancel_job(job_id: int, user: Annotated[User, Depends(authed)],
+                   con: sqlite3.Connection = Depends(with_con)) -> dict[str, Any]:
+        job = jobs.get_job(con, job_id)
+        if job is None or (user.role != "admin" and job["created_by"] != user.name):
+            raise HTTPException(status_code=404, detail=f"job {job_id} not found")
+        if not jobs.cancel(con, job_id):
+            raise HTTPException(status_code=409, detail=f"job {job_id} is {job['status']} and cannot be cancelled")
+        return {"job_id": job_id, "status": "CANCELLED"}
+
     @app.get("/", response_class=HTMLResponse)
     def home(request: Request, con: sqlite3.Connection = Depends(with_con)) -> HTMLResponse:
         try:
@@ -184,12 +194,22 @@ def create_app(db: Path, token: str, ledger_csv: Path | None = None, budget_cap:
             f"<td>{r['rejected']}</td><td>${r['spend']['spent_usd']:.2f}</td></tr>"
             for r in (run_status(con, int(i[0]), ledger_csv) for i in con.execute(
                 "SELECT id FROM factory_runs ORDER BY id DESC LIMIT 20")))
-        job_rows = "".join(
-            f"<tr><td>{j['id']}</td><td>{escape(str(j['repo']))}</td><td>{escape(str(j['status']))}</td>"
-            f"<td>{j['run_id'] if j['run_id'] is not None else ''}</td><td>{escape(str(j['created_at']))}</td></tr>"
-            for j in jobs.list_jobs(con, 20, created_by=None if user.role == "admin" else user.name))
+        job_rows = ""
+        for j in jobs.list_jobs(con, 20, created_by=None if user.role == "admin" else user.name):
+            action = (
+                f"<button onclick=\"fetch('/api/jobs/{j['id']}/cancel',{{method:'POST'}})"
+                ".then(()=>location.reload())\">Cancel</button>"
+                if j["status"] == "QUEUED" else ""
+            )
+            tail = escape(str(j.get("log_tail") or "")[-120:])
+            detail = f"<code>{tail}</code>" if tail else ""
+            job_rows += (
+                f"<tr><td>{j['id']}</td><td>{escape(str(j['repo']))}</td><td>{j['slots']} / ${j['max_budget_usd']:.2f}</td>"
+                f"<td>{escape(str(j['status']))}</td><td>{j['run_id'] if j['run_id'] is not None else ''}</td>"
+                f"<td>{escape(str(j['created_at']))}</td><td>{detail} {action}</td></tr>"
+            )
         body = (_PAGE.replace("__RUNS__", run_rows or "<tr><td colspan=5>no runs yet</td></tr>")
-                .replace("__JOBS__", job_rows or "<tr><td colspan=5>no jobs yet</td></tr>")
+                .replace("__JOBS__", job_rows or "<tr><td colspan=7>no jobs yet</td></tr>")
                 .replace("__CAP__", str(budget_cap))
                 .replace("__LOGOUT__", '<p><a href="/sso/logout">Sign out</a></p>' if oidc is not None else "", 1))
         return HTMLResponse(body)
@@ -210,5 +230,5 @@ _PAGE = ("<!doctype html><meta charset=utf-8><title>CodeKiln portal</title><styl
          "<input id=b type=number value=2 min=0.1 max=__CAP__ step=0.1 style='width:5rem'> USD cap "
          "<button onclick=\"fetch('/api/jobs',{method:'POST',headers:{'content-type':'application/json'},"
          "body:JSON.stringify({repo:r.value,slots:+s.value,max_budget_usd:+b.value})}).then(x=>x.json()).then(j=>{alert(j.detail||('queued job '+j.job_id));location.reload()})\">Queue</button>"
-         "<h2>Jobs</h2><table><tr><th>#<th>Repo<th>Status<th>Run<th>Created</tr>__JOBS__</table>"
+         "<h2>Jobs</h2><table><tr><th>#<th>Repo<th>Quota<th>Status<th>Run<th>Created<th>Notes</tr>__JOBS__</table>"
          "<h2>Runs</h2><table><tr><th>#<th>Repo<th>Packaged<th>Rejected<th>Spend</tr>__RUNS__</table>")

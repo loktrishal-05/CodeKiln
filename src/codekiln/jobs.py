@@ -77,6 +77,16 @@ def requeue_stale(con: sqlite3.Connection) -> int:
     return cur.rowcount
 
 
+def cancel(con: sqlite3.Connection, job_id: int) -> bool:
+    """Cancel a QUEUED job atomically; returns False if it is already running or finished."""
+    cur = con.execute(
+        "UPDATE jobs SET status = 'CANCELLED', finished_at = ? WHERE id = ? AND status = 'QUEUED'",
+        (_now(), job_id),
+    )
+    con.commit()
+    return cur.rowcount > 0
+
+
 def get_job(con: sqlite3.Connection, job_id: int) -> dict[str, Any] | None:
     rows = _rows(con, "SELECT * FROM jobs WHERE id = ?", job_id)
     return rows[0] if rows else None

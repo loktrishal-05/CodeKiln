@@ -216,6 +216,7 @@ def factory(
     max_budget_usd: float | None = None,
     ledger_csv: Path | None = None,
     runs: int = typer.Option(3, min=1),
+    concurrency: int | None = typer.Option(None, min=1, help="Max concurrent Harbor containers (default: CODEKILN_SANDBOX_CONCURRENCY)."),
     agent: bool = typer.Option(False, help="Let a model order the allowed actions (metered)."),
     corpus: Annotated[list[Path] | None, typer.Option(help="Later checkout(s) of the repo: reject features already in them.")] = None,
     calibration: Path | None = None,
@@ -286,6 +287,7 @@ def factory(
         con, run_id, writer=LLMWriter(config, post=budget.meter_post(http_post)),
         staging=work / "staging", dest=dest, work=work, db=ledger, budget=budget,
         runs=runs, model=config.model, chooser=chooser, workspace=workspace, corpus=corpus or (),
+        concurrency=concurrency,
     )
     work.mkdir(parents=True, exist_ok=True)  # the trace of who picked each action, for the report
     (work / "orchestrator_decisions.json").write_text(
@@ -803,6 +805,7 @@ def probe(
     ledger_csv: Path | None = None,
     model: str | None = None,
     base_url: str | None = None,
+    concurrency: int | None = typer.Option(None, min=1),
 ) -> None:
     """Run mutation probes on PACKAGE; --adversarial N adds model-written wrong solutions."""
     from codekiln.billing.ledger import BillingLedger, Budget, BudgetExceeded, Pricing
@@ -869,6 +872,7 @@ def probe(
             work,
             threshold=settings.mutant_kill_threshold if threshold is None else threshold,
             extra_mutants=extra,
+            concurrency=concurrency,
         )
     except (OSError, ValueError) as e:
         typer.echo(f"probe failed: {e}", err=True)
@@ -897,6 +901,7 @@ def red_team(
     ledger_csv: Path | None = None,
     model: str | None = None,
     base_url: str | None = None,
+    concurrency: int | None = typer.Option(None, min=1),
 ) -> None:
     """Run red-team cheat attacks on PACKAGE in Harbor; block if any cheat scores."""
     from codekiln.billing.ledger import BillingLedger, Budget, BudgetExceeded, Pricing
@@ -954,7 +959,7 @@ def red_team(
             typer.echo(f"  skipped cheat: {reason}", err=True)
 
     try:
-        report_obj = red_team_package(package, work, extra_attacks=extra_attacks)
+        report_obj = red_team_package(package, work, extra_attacks=extra_attacks, concurrency=concurrency)
     except (RedTeamError, OSError, ValueError) as e:
         typer.echo(f"red-team failed: {e}", err=True)
         raise typer.Exit(2) from e
@@ -1102,7 +1107,7 @@ def verify(
     db: Path | None = None,
     candidate_id: int | None = None,
     runs: int = 3,
-    concurrency: int = 4,
+    concurrency: int | None = typer.Option(None, min=1),
 ) -> None:
     """Run the 3-state gate on PACKAGE with Harbor (nop x N+1, oracle x N)."""
     from codekiln.validation import harbor_runner
@@ -1274,7 +1279,7 @@ def matrix(
     tasks: list[Path],
     out: Path = Path("variation_matrix.json"),
     work: Path = Path("runs/matrix"),
-    concurrency: int = 4,
+    concurrency: int | None = typer.Option(None, min=1),
 ) -> None:
     """Cross-task oracle matrix over TASKS (Harbor task dirs): proves they ask for different behaviour."""
     from codekiln.evaluation.variation_matrix import run_matrix
