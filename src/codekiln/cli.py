@@ -8,6 +8,7 @@ import typer
 
 if TYPE_CHECKING:
     from codekiln.synthesis.llm_router import ModelConfig
+    from codekiln.synthesis.models import FeatureSpec
 
 from codekiln.config import Settings
 from codekiln.db import connect
@@ -539,6 +540,19 @@ def ideate(
         raise typer.Exit(1)
 
 
+def _stage_commit(repo: Path, commit: str, out: Path, repo_url: str | None, license: str) -> tuple["FeatureSpec", Path]:
+    import subprocess
+
+    from codekiln.synthesis.emit import write_package
+    from codekiln.synthesis.from_commit import base_of, draft_spec
+
+    spec = draft_spec(repo, commit)
+    url = repo_url or subprocess.run(
+        ["git", "config", "--get", "remote.origin.url"], cwd=repo, capture_output=True, text=True, check=False,
+    ).stdout.strip() or str(repo.resolve())
+    return spec, write_package(out / spec.task, spec, repo_url=url, base_commit=base_of(repo, commit), license=license)
+
+
 @app.command(name="from-commit")
 def from_commit(
     repo: Path,
@@ -554,23 +568,54 @@ def from_commit(
     message and test names: read it before use. Use on history you own; a public feature is rejected
     by the contamination firewall.
     """
-    import subprocess
-
-    from codekiln.synthesis.emit import write_package
-    from codekiln.synthesis.from_commit import base_of, draft_spec
     from codekiln.synthesis.models import SynthesisError
 
     try:
-        spec = draft_spec(repo, commit)
-        url = repo_url or subprocess.run(
-            ["git", "config", "--get", "remote.origin.url"], cwd=repo, capture_output=True, text=True, check=False,
-        ).stdout.strip() or str(repo.resolve())
-        task = write_package(out / spec.task, spec, repo_url=url, base_commit=base_of(repo, commit), license=license)
+        spec, task = _stage_commit(repo, commit, out, repo_url, license)
     except (SynthesisError, OSError, ValueError) as e:
         typer.echo(f"from-commit failed: {e}", err=True)
         raise typer.Exit(2) from e
     typer.echo(f"{spec.task}: {len(spec.requirements)} REQ, {len(spec.f2p)} F2P, {spec.difficulty} -> {task}")
     typer.echo(f"next: codekiln verify {task}   (Harbor decides; review instruction.md first)")
+
+
+@app.command()
+def watch(
+    repo: Path,
+    out: Path = Path("staging"),
+    branch: str = "HEAD",
+    state: Annotated[Path | None, typer.Option(help="Cursor file (default: OUT/.watch): the last commit seen.")] = None,
+    repo_url: str | None = typer.Option(None, help="URL the task container clones (default: REPO's origin)."),
+    license: str = "NOASSERTION",
+) -> None:
+    """One pass of the PR-to-benchmark loop: stage a task for each new first-parent commit on BRANCH.
+
+    Run it from cron or CI. Commits that are not a feature with tests are skipped with the reason; the
+    cursor advances past them so they are not retried. The first run stages only the tip. Staged tasks
+    still need `codekiln verify`: the Harbor gate decides validity, not this command.
+    """
+    from codekiln.synthesis.from_commit import new_commits
+    from codekiln.synthesis.models import SynthesisError
+
+    cursor = state or out / ".watch"
+    try:
+        since = cursor.read_text(encoding="utf-8").strip() if cursor.exists() else None
+        shas = new_commits(repo, since or None, branch)
+    except (SynthesisError, OSError) as e:
+        typer.echo(f"watch failed: {e}", err=True)
+        raise typer.Exit(2) from e
+    staged = 0
+    for sha in shas:
+        try:
+            spec, task = _stage_commit(repo, sha, out, repo_url, license)
+            typer.echo(f"{sha[:12]} staged {spec.task} -> {task}")
+            staged += 1
+        except (SynthesisError, OSError, ValueError) as e:
+            typer.echo(f"{sha[:12]} skipped: {e}")
+    if shas:
+        cursor.parent.mkdir(parents=True, exist_ok=True)
+        cursor.write_text(shas[-1] + "\n", encoding="utf-8", newline="\n")
+    typer.echo(f"{len(shas)} new commit(s), {staged} staged; next: codekiln verify <task>")
 
 
 @app.command()
