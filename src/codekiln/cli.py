@@ -2,9 +2,12 @@ import json
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
-from typing import Annotated, Protocol
+from typing import TYPE_CHECKING, Annotated, Protocol
 
 import typer
+
+if TYPE_CHECKING:
+    from codekiln.synthesis.llm_router import ModelConfig
 
 from codekiln.config import Settings
 from codekiln.db import connect
@@ -34,6 +37,20 @@ def _remap(calibration: Path | None) -> dict[str, str] | None:
     except (OSError, ValueError) as e:
         typer.echo(f"bad calibration file: {e}", err=True)
         raise typer.Exit(2) from e
+
+
+def _model_config(
+    settings: Settings, base_url: str | None = None, model: str | None = None, max_tokens: int | None = None
+) -> "ModelConfig":
+    from codekiln.synthesis.llm_router import ModelConfig
+
+    return ModelConfig(
+        base_url=base_url or settings.llm_base_url,
+        api_key=settings.llm_api_key,
+        model=model or settings.llm_model,
+        **({"max_tokens": max_tokens} if max_tokens else {}),
+        reasoning_effort=settings.llm_reasoning_effort,
+    )
 
 
 @app.command()
@@ -233,7 +250,7 @@ def factory(
     from codekiln.factory import run_factory
     from codekiln.orchestrator import LLMChooser
     from codekiln.pipeline import workspace_path
-    from codekiln.synthesis.llm_router import LLMWriter, ModelConfig, RouterError, http_post
+    from codekiln.synthesis.llm_router import LLMWriter, RouterError, http_post
 
     if (repo is None) == (run_id is None):
         typer.echo("give exactly one of REPO (new run) or --run-id (resume)", err=True)
@@ -261,10 +278,7 @@ def factory(
         typer.echo(f"run {run_id}: planned {s.new + s.existing} candidates at {s.base_commit[:12]}")
     assert run_id is not None
     try:
-        config = ModelConfig(
-            base_url=base_url or settings.llm_base_url, api_key=settings.llm_api_key,
-            model=model or settings.llm_model,
-        )
+        config = _model_config(settings, base_url=base_url, model=model)
     except RouterError as e:
         typer.echo(str(e), err=True)
         raise typer.Exit(2) from e
@@ -334,18 +348,14 @@ def _synth_run(
 ) -> tuple[_SynthResult, list[str], float]:
     """One shared synthesis path for `synth` and `resume`, metered by the cost ledger."""
     from codekiln.billing.ledger import BillingLedger, Budget, Pricing
-    from codekiln.synthesis.llm_router import LLMWriter, ModelConfig, RouterError, http_post
+    from codekiln.synthesis.llm_router import LLMWriter, RouterError, http_post
     from codekiln.synthesis.runner import synthesize
 
     settings = Settings()
     if not db.exists():
         raise ValueError(f"No ledger at {db}. Run `codekiln run <repo>` first.")
     try:
-        config = ModelConfig(
-            base_url=base_url or settings.llm_base_url,
-            api_key=settings.llm_api_key,
-            model=model or settings.llm_model,
-        )
+        config = _model_config(settings, base_url=base_url, model=model)
     except RouterError as e:
         raise ValueError(str(e)) from e
     pricing = Pricing(settings.llm_input_usd_per_1k, settings.llm_output_usd_per_1k)
@@ -459,7 +469,7 @@ def ideate(
     """
     from codekiln.billing.ledger import BillingLedger, Budget, BudgetExceeded, Pricing
     from codekiln.synthesis.ideator import ideate as run_ideation
-    from codekiln.synthesis.llm_router import LLMWriter, ModelConfig, RouterError, http_post
+    from codekiln.synthesis.llm_router import LLMWriter, RouterError, http_post
     from codekiln.synthesis.models import SynthesisError
 
     settings = Settings()
@@ -468,10 +478,7 @@ def ideate(
         typer.echo(f"No ledger at {ledger_path}. Run `codekiln run <repo>` first.", err=True)
         raise typer.Exit(2)
     try:
-        config = ModelConfig(
-            base_url=base_url or settings.llm_base_url, api_key=settings.llm_api_key,
-            model=model or settings.llm_model, **({"max_tokens": max_tokens} if max_tokens else {}),
-        )
+        config = _model_config(settings, base_url=base_url, model=model, max_tokens=max_tokens)
     except RouterError as e:
         typer.echo(str(e), err=True)
         raise typer.Exit(2) from e
@@ -586,13 +593,12 @@ def solve(
     from codekiln.billing.ledger import BillingLedger, Budget, BudgetExceeded, Pricing
     from codekiln.evaluation.host_solver import Grade, LLMSolver, solve_package
     from codekiln.pipeline import checkout_for_package
-    from codekiln.synthesis.llm_router import ModelConfig, RouterError, http_post
+    from codekiln.synthesis.llm_router import RouterError, http_post
     from codekiln.validation.verifier_sandbox import verify_in_separate_container
 
     settings = Settings()
     try:
-        config = ModelConfig(base_url=base_url or settings.llm_base_url, api_key=settings.llm_api_key,
-                             model=model or settings.llm_model)
+        config = _model_config(settings, base_url=base_url, model=model)
     except RouterError as e:
         typer.echo(str(e), err=True)
         raise typer.Exit(2) from e
@@ -649,7 +655,7 @@ def test_critic(
     alternative wrong): review it, nothing is gated on it.
     """
     from codekiln.billing.ledger import BillingLedger, Budget, BudgetExceeded, Pricing
-    from codekiln.synthesis.llm_router import ModelConfig, RouterError, http_post
+    from codekiln.synthesis.llm_router import RouterError, http_post
     from codekiln.validation import test_critic as critic
     from codekiln.validation.verify import find_candidate
 
@@ -659,10 +665,7 @@ def test_critic(
         typer.echo(f"No ledger at {db_path}. Run `codekiln run <repo>` first.", err=True)
         raise typer.Exit(2)
     try:
-        config = ModelConfig(
-            base_url=base_url or settings.llm_base_url, api_key=settings.llm_api_key,
-            model=model or settings.llm_model,
-        )
+        config = _model_config(settings, base_url=base_url, model=model)
     except RouterError as e:
         typer.echo(str(e), err=True)
         raise typer.Exit(2) from e
@@ -809,7 +812,7 @@ def probe(
 ) -> None:
     """Run mutation probes on PACKAGE; --adversarial N adds model-written wrong solutions."""
     from codekiln.billing.ledger import BillingLedger, Budget, BudgetExceeded, Pricing
-    from codekiln.synthesis.llm_router import ModelConfig, RouterError, http_post
+    from codekiln.synthesis.llm_router import RouterError, http_post
     from codekiln.validation import adversarial as adv
     from codekiln.validation.mutation_probe import Mutant, probe_package, write_dossier
     from codekiln.validation.verify import find_candidate
@@ -825,10 +828,7 @@ def probe(
             typer.echo(f"No ledger at {db}. Run `codekiln run <repo>` first.", err=True)
             raise typer.Exit(2)
         try:
-            config = ModelConfig(
-                base_url=base_url or settings.llm_base_url, api_key=settings.llm_api_key,
-                model=model or settings.llm_model,
-            )
+            config = _model_config(settings, base_url=base_url, model=model)
         except RouterError as e:
             typer.echo(str(e), err=True)
             raise typer.Exit(2) from e
@@ -905,7 +905,7 @@ def red_team(
 ) -> None:
     """Run red-team cheat attacks on PACKAGE in Harbor; block if any cheat scores."""
     from codekiln.billing.ledger import BillingLedger, Budget, BudgetExceeded, Pricing
-    from codekiln.synthesis.llm_router import ModelConfig, RouterError, http_post
+    from codekiln.synthesis.llm_router import RouterError, http_post
     from codekiln.validation.red_team import (
         Attack,
         LLMCheatWriter,
@@ -927,11 +927,7 @@ def red_team(
             typer.echo(f"No ledger at {db}. Run `codekiln run <repo>` first.", err=True)
             raise typer.Exit(2)
         try:
-            config = ModelConfig(
-                base_url=base_url or settings.llm_base_url,
-                api_key=settings.llm_api_key,
-                model=model or settings.llm_model,
-            )
+            config = _model_config(settings, base_url=base_url, model=model)
         except RouterError as e:
             typer.echo(str(e), err=True)
             raise typer.Exit(2) from e

@@ -277,3 +277,24 @@ def test_an_empty_completion_is_retried_once_and_then_given_up() -> None:
     calls.clear()
     with pytest.raises(RouterError, match="empty completion"):
         complete(CFG, [{"role": "user", "content": "x"}], lambda *_: empty)
+
+
+def test_edits_reject_redefining_existing_symbols_or_methods(tmp_path: Path) -> None:
+    """Real run (click Stage 5): insert_after appended duplicate __init__/update methods on existing classes,
+    silently overriding upstream methods and breaking 2000+ tests before packaging."""
+    root = repo(tmp_path / "r")
+    with pytest.raises(SynthesisError, match="StringParamType already defines 'convert'"):
+        build_diff(root, [{
+            "op": "insert_after", "path": "src/click/types.py", "symbol": "StringParamType",
+            "code": "    def convert(self, value):\n        return value",
+        }])
+    with pytest.raises(SynthesisError, match="already defines 'helper'"):
+        build_diff(root, [{
+            "op": "append", "path": "src/click/types.py",
+            "code": "def helper():\n    return 99",
+        }])
+    with pytest.raises(SynthesisError, match="invalid Python syntax"):
+        build_diff(root, [{
+            "op": "append", "path": "src/click/types.py",
+            "code": "def broken(:",
+        }])
