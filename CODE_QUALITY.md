@@ -6,14 +6,14 @@ CodeKiln separates **host decision logic** (deterministic planning, edit-based d
 
 | Metric | Measured Result | Enforcement |
 |---|---|---|
-| Source files / lines | **72** files / **10,233** lines in `src/` | Tracked in repo |
-| Test files / lines | **60** files / **7,315** lines in `tests/` | `pytest` |
+| Source files / lines | **73** files / **10,478** lines in `src/` | Tracked in repo |
+| Test files / lines | **60** files / **7,460** lines in `tests/` | `pytest` |
 | Static lint (`ruff check .`) | **0 errors, 0 warnings** | `.github/workflows/ci.yml` |
 | Cyclomatic complexity (`C901`) | **All functions <= 15** (`cli.py` and `portal.py` <= 10) | `pyproject.toml` `[tool.ruff.lint]` |
-| Strict typing (`mypy`) | **0 issues in 72 source files** (`strict = true`) | `.github/workflows/ci.yml` |
+| Strict typing (`mypy`) | **0 issues in 73 source files** (`strict = true`) | `.github/workflows/ci.yml` |
 | Pre-commit hooks | Ruff lint/format, Mypy, YAML/size/whitespace | `.pre-commit-config.yaml` |
-| Longest modules | `src/codekiln/cli.py` (1,400 lines), `src/codekiln/portal.py` (528 lines) | Decomposed into named helpers |
-| Test suite & line coverage | **477 passed**, **90.68%** line coverage (`>= 90%` gate) | `.github/workflows/ci.yml` |
+| Longest modules | `src/codekiln/cli.py` (1,483 lines), `src/codekiln/portal.py` (531 lines) | Decomposed into named helpers |
+| Test suite & line coverage | **485 passed**, **90.71%** line coverage (`>= 90%` gate) | `.github/workflows/ci.yml` |
 
 ## Architecture & Engineering Principles
 

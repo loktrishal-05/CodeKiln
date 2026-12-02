@@ -2,9 +2,15 @@ import json
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
-from typing import Annotated, Any, Protocol
+from typing import TYPE_CHECKING, Annotated, Any, Protocol
 
 import typer
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from codekiln.synthesis.llm_router import ModelConfig
+    from codekiln.synthesis.models import FeatureSpec
 
 from codekiln.config import Settings
 from codekiln.db import connect
@@ -34,6 +40,26 @@ def _remap(calibration: Path | None) -> dict[str, str] | None:
     except (OSError, ValueError) as e:
         typer.echo(f"bad calibration file: {e}", err=True)
         raise typer.Exit(2) from e
+
+
+def _model_config(
+    settings: Settings, base_url: str | None = None, model: str | None = None, max_tokens: int | None = None
+) -> "ModelConfig":
+    from codekiln.privacy import PrivacyError, check_egress
+    from codekiln.synthesis.llm_router import ModelConfig, RouterError
+
+    if settings.private:  # one gate for every command that quotes repo text into a prompt
+        try:
+            check_egress(base_url or settings.llm_base_url, settings.allow_egress.split(","))
+        except PrivacyError as e:
+            raise RouterError(str(e)) from e
+    return ModelConfig(
+        base_url=base_url or settings.llm_base_url,
+        api_key=settings.llm_api_key,
+        model=model or settings.llm_model,
+        **({"max_tokens": max_tokens} if max_tokens else {}),
+        reasoning_effort=settings.llm_reasoning_effort,
+    )
 
 
 @app.command()
@@ -213,14 +239,10 @@ def _metered_setup(
 ) -> tuple[Any, Any, Any]:
     """Build ModelConfig, BillingLedger, and Budget once for metered CLI commands."""
     from codekiln.billing.ledger import BillingLedger, Budget, Pricing
-    from codekiln.synthesis.llm_router import ModelConfig, RouterError
+    from codekiln.synthesis.llm_router import RouterError
 
     try:
-        config = ModelConfig(
-            base_url=base_url or settings.llm_base_url,
-            api_key=settings.llm_api_key,
-            model=model or settings.llm_model,
-        )
+        config = _model_config(settings, base_url=base_url, model=model)
     except RouterError as e:
         typer.echo(str(e), err=True)
         raise typer.Exit(2) from e
@@ -364,18 +386,14 @@ def _synth_run(
 ) -> tuple[_SynthResult, list[str], float]:
     """One shared synthesis path for `synth` and `resume`, metered by the cost ledger."""
     from codekiln.billing.ledger import BillingLedger, Budget, Pricing
-    from codekiln.synthesis.llm_router import LLMWriter, ModelConfig, RouterError, http_post
+    from codekiln.synthesis.llm_router import LLMWriter, RouterError, http_post
     from codekiln.synthesis.runner import synthesize
 
     settings = Settings()
     if not db.exists():
         raise ValueError(f"No ledger at {db}. Run `codekiln run <repo>` first.")
     try:
-        config = ModelConfig(
-            base_url=base_url or settings.llm_base_url,
-            api_key=settings.llm_api_key,
-            model=model or settings.llm_model,
-        )
+        config = _model_config(settings, base_url=base_url, model=model)
     except RouterError as e:
         raise ValueError(str(e)) from e
     pricing = Pricing(settings.llm_input_usd_per_1k, settings.llm_output_usd_per_1k)
@@ -489,7 +507,7 @@ def ideate(
     """
     from codekiln.billing.ledger import BillingLedger, Budget, BudgetExceeded, Pricing
     from codekiln.synthesis.ideator import ideate as run_ideation
-    from codekiln.synthesis.llm_router import LLMWriter, ModelConfig, RouterError, http_post
+    from codekiln.synthesis.llm_router import LLMWriter, RouterError, http_post
     from codekiln.synthesis.models import SynthesisError
 
     settings = Settings()
@@ -498,10 +516,7 @@ def ideate(
         typer.echo(f"No ledger at {ledger_path}. Run `codekiln run <repo>` first.", err=True)
         raise typer.Exit(2)
     try:
-        config = ModelConfig(
-            base_url=base_url or settings.llm_base_url, api_key=settings.llm_api_key,
-            model=model or settings.llm_model, **({"max_tokens": max_tokens} if max_tokens else {}),
-        )
+        config = _model_config(settings, base_url=base_url, model=model, max_tokens=max_tokens)
     except RouterError as e:
         typer.echo(str(e), err=True)
         raise typer.Exit(2) from e
@@ -562,6 +577,42 @@ def ideate(
         raise typer.Exit(1)
 
 
+def _polisher(allow_egress: list[str] | None) -> "Callable[[list[dict[str, str]]], str]":
+    """Model call for the instruction polish; remote hosts need --allow-egress (the text is your own history)."""
+    from codekiln.privacy import PrivacyError, check_egress
+    from codekiln.synthesis.llm_router import RouterError, complete, http_post
+
+    try:
+        config = _model_config(Settings())
+        check_egress(config.base_url, allow_egress or ())
+    except (RouterError, PrivacyError) as e:
+        typer.echo(f"--polish: {e}", err=True)
+        raise typer.Exit(2) from e
+    # ponytail: one short call per commit, not metered by the billing ledger; meter it if loops get big
+    return lambda messages: complete(config, messages, http_post)
+
+
+def _stage_commit(
+    repo: Path, commit: str, out: Path, repo_url: str | None, license: str,
+    polish: "Callable[[list[dict[str, str]]], str] | None" = None,
+) -> tuple["FeatureSpec", Path]:
+    import subprocess
+
+    from codekiln.synthesis.emit import write_package
+    from codekiln.synthesis.from_commit import base_of, draft_spec
+    from codekiln.synthesis.polish import polish_instruction
+
+    spec = draft_spec(repo, commit)
+    if polish:
+        spec, kept = polish_instruction(spec, polish)
+        if kept:
+            typer.echo(kept, err=True)
+    url = repo_url or subprocess.run(
+        ["git", "config", "--get", "remote.origin.url"], cwd=repo, capture_output=True, text=True, check=False,
+    ).stdout.strip() or str(repo.resolve())
+    return spec, write_package(out / spec.task, spec, repo_url=url, base_commit=base_of(repo, commit), license=license)
+
+
 @app.command(name="from-commit")
 def from_commit(
     repo: Path,
@@ -569,6 +620,8 @@ def from_commit(
     out: Path = Path("staging"),
     repo_url: str | None = typer.Option(None, help="URL the task container clones (default: REPO's origin)."),
     license: str = "NOASSERTION",
+    polish: bool = typer.Option(False, help="Have the configured model rewrite instruction.md (gated, draft kept on failure)."),
+    allow_egress: Annotated[list[str] | None, typer.Option(help="With --polish: a remote model host allowed to see the commit text.")] = None,
 ) -> None:
     """Draft a task from a real feature COMMIT in REPO (its parent is the base) and stage it for `verify`.
 
@@ -577,23 +630,57 @@ def from_commit(
     message and test names: read it before use. Use on history you own; a public feature is rejected
     by the contamination firewall.
     """
-    import subprocess
-
-    from codekiln.synthesis.emit import write_package
-    from codekiln.synthesis.from_commit import base_of, draft_spec
     from codekiln.synthesis.models import SynthesisError
 
     try:
-        spec = draft_spec(repo, commit)
-        url = repo_url or subprocess.run(
-            ["git", "config", "--get", "remote.origin.url"], cwd=repo, capture_output=True, text=True, check=False,
-        ).stdout.strip() or str(repo.resolve())
-        task = write_package(out / spec.task, spec, repo_url=url, base_commit=base_of(repo, commit), license=license)
+        spec, task = _stage_commit(repo, commit, out, repo_url, license, _polisher(allow_egress) if polish else None)
     except (SynthesisError, OSError, ValueError) as e:
         typer.echo(f"from-commit failed: {e}", err=True)
         raise typer.Exit(2) from e
     typer.echo(f"{spec.task}: {len(spec.requirements)} REQ, {len(spec.f2p)} F2P, {spec.difficulty} -> {task}")
     typer.echo(f"next: codekiln verify {task}   (Harbor decides; review instruction.md first)")
+
+
+@app.command()
+def watch(
+    repo: Path,
+    out: Path = Path("staging"),
+    branch: str = "HEAD",
+    state: Annotated[Path | None, typer.Option(help="Cursor file (default: OUT/.watch): the last commit seen.")] = None,
+    repo_url: str | None = typer.Option(None, help="URL the task container clones (default: REPO's origin)."),
+    license: str = "NOASSERTION",
+    polish: bool = typer.Option(False, help="Have the configured model rewrite each instruction.md (gated)."),
+    allow_egress: Annotated[list[str] | None, typer.Option(help="With --polish: a remote model host allowed to see the commit text.")] = None,
+) -> None:
+    """One pass of the PR-to-benchmark loop: stage a task for each new first-parent commit on BRANCH.
+
+    Run it from cron or CI. Commits that are not a feature with tests are skipped with the reason; the
+    cursor advances past them so they are not retried. The first run stages only the tip. Staged tasks
+    still need `codekiln verify`: the Harbor gate decides validity, not this command.
+    """
+    from codekiln.synthesis.from_commit import new_commits
+    from codekiln.synthesis.models import SynthesisError
+
+    cursor = state or out / ".watch"
+    polisher = _polisher(allow_egress) if polish else None
+    try:
+        since = cursor.read_text(encoding="utf-8").strip() if cursor.exists() else None
+        shas = new_commits(repo, since or None, branch)
+    except (SynthesisError, OSError) as e:
+        typer.echo(f"watch failed: {e}", err=True)
+        raise typer.Exit(2) from e
+    staged = 0
+    for sha in shas:
+        try:
+            spec, task = _stage_commit(repo, sha, out, repo_url, license, polisher)
+            typer.echo(f"{sha[:12]} staged {spec.task} -> {task}")
+            staged += 1
+        except (SynthesisError, OSError, ValueError) as e:
+            typer.echo(f"{sha[:12]} skipped: {e}")
+    if shas:
+        cursor.parent.mkdir(parents=True, exist_ok=True)
+        cursor.write_text(shas[-1] + "\n", encoding="utf-8", newline="\n")
+    typer.echo(f"{len(shas)} new commit(s), {staged} staged; next: codekiln verify <task>")
 
 
 @app.command()
@@ -616,13 +703,12 @@ def solve(
     from codekiln.billing.ledger import BillingLedger, Budget, BudgetExceeded, Pricing
     from codekiln.evaluation.host_solver import Grade, LLMSolver, solve_package
     from codekiln.pipeline import checkout_for_package
-    from codekiln.synthesis.llm_router import ModelConfig, RouterError, http_post
+    from codekiln.synthesis.llm_router import RouterError, http_post
     from codekiln.validation.verifier_sandbox import verify_in_separate_container
 
     settings = Settings()
     try:
-        config = ModelConfig(base_url=base_url or settings.llm_base_url, api_key=settings.llm_api_key,
-                             model=model or settings.llm_model)
+        config = _model_config(settings, base_url=base_url, model=model)
     except RouterError as e:
         typer.echo(str(e), err=True)
         raise typer.Exit(2) from e
@@ -679,7 +765,7 @@ def test_critic(
     alternative wrong): review it, nothing is gated on it.
     """
     from codekiln.billing.ledger import BillingLedger, Budget, BudgetExceeded, Pricing
-    from codekiln.synthesis.llm_router import ModelConfig, RouterError, http_post
+    from codekiln.synthesis.llm_router import RouterError, http_post
     from codekiln.validation import test_critic as critic
     from codekiln.validation.verify import find_candidate
 
@@ -689,10 +775,7 @@ def test_critic(
         typer.echo(f"No ledger at {db_path}. Run `codekiln run <repo>` first.", err=True)
         raise typer.Exit(2)
     try:
-        config = ModelConfig(
-            base_url=base_url or settings.llm_base_url, api_key=settings.llm_api_key,
-            model=model or settings.llm_model,
-        )
+        config = _model_config(settings, base_url=base_url, model=model)
     except RouterError as e:
         typer.echo(str(e), err=True)
         raise typer.Exit(2) from e

@@ -7,6 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/loktrishal-05/CodeKiln/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/loktrishal-05/CodeKiln/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-2F9E44"></a>
   <img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white">
   <img alt="Harbor 0.25" src="https://img.shields.io/badge/harbor-0.25.x-0B7285">
   <img alt="Docker sandbox" src="https://img.shields.io/badge/sandbox-docker-2496ED?logo=docker&logoColor=white">
@@ -16,7 +17,7 @@
 
 <p align="center">
   <a href="#results">Results</a> &middot; <a href="#system-design">System design</a> &middot; <a href="#architecture">Architecture</a> &middot; <a href="#system-flow">System flow</a> &middot;
-  <a href="#security-model">Security</a> &middot; <a href="#get-started">Get started</a> &middot; <a href="docs/TECHNICAL.md">Technical notes</a>
+  <a href="#security-model">Security</a> &middot; <a href="#get-started">Get started</a> &middot; <a href="docs/TECHNICAL.md">Technical notes</a> &middot; <a href="#license">License</a>
 </p>
 
 ---
@@ -111,9 +112,6 @@ flowchart TB
 
 The component view, down to the files: five clusters (intake and planning, task synthesis, trust and validation, packaging and evaluation, state and accounting) around the Harbor execution plane.
 
-<details>
-<summary><b>Show the component diagram</b></summary>
-
 ```mermaid
 flowchart LR
   OP(("Factory<br/>operator"))
@@ -201,8 +199,6 @@ flowchart LR
   STM -->|"persisted in"| DB
 ```
 
-</details>
-
 ## System flow
 
 One candidate, end to end. Its ledger status, not a model, picks each next stage, so a run can stop and resume anywhere. The package runs through **seven Harbor trials**: one original run (**A**) to record the regression set, three without the solution (**B**, the new tests must fail) and three with it (**C**, everything must pass); then wrong solutions and cheating agents that the tests must catch. A failed gate sends its real evidence back to the writer, at most twice, before the candidate is rejected with the exact reason.
@@ -278,7 +274,7 @@ flowchart TB
 | Secrets | Host-only `.env`; never in an image, container or log |
 | Anti-gaming | Single orphan commit; diff policy blocks edits to tests, runners and CI; four-attack red team |
 | Model output | Never trusted: edits checked against real files, diffs proved with `git apply --check`, verdicts from executed trials |
-| Private repos | `codekiln factory REPO --private` refuses any remote model host unless you name it with `--allow-egress HOST` (a local model is always allowed) and writes `egress_receipt.json` with the host, calls and tokens that left the machine |
+| Private repos | `codekiln factory REPO --private` refuses any remote model host unless you name it with `--allow-egress HOST` (a local model is always allowed) and writes `egress_receipt.json` with the host, calls and tokens that left the machine. `CODEKILN_PRIVATE=1` applies the same rule to every command that calls a model; a step-by-step local-model (Ollama) guide is in [USAGE](docs/USAGE.md#private-code) |
 | Integrity | SHA-256 manifest and atomic promotion; shipped packages verify byte-for-byte from Git |
 
 ## Limitations
@@ -287,15 +283,19 @@ flowchart TB
 - One repository so far (`pallets/click` 8.5.1 in `samples/`); experimental `zod` and `jsoncpp` adapters exist under `src/codekiln/packaging/adapters.py`.
 - Solve rates above (`samples/solve/`) are measured with the host-side one-shot `codekiln solve` lower bound (`8/15`, `4/15`, `0/15`); full multi-turn in-container agent runs (`codekiln eval`) require passing provider keys into containers. Not yet measured: the ideator's yield against the single writer.
 - A full model-driven `scripts/demo_run.sh` inside the Docker image needs an LLM key and has not been repeated. Verified there: `--dry-run`, and Harbor `nop` 0.0 / `oracle` 1.0 on a sample.
-- Licensed MIT (see `LICENSE`); the click code inside `samples/` keeps click's BSD-3 license.
+- Licensed MIT (see [License](#license)).
+
+## License
+
+CodeKiln is released under the [MIT License](LICENSE): free to use, copy, modify and distribute, including commercially, as long as the copyright notice is kept. The click code inside `samples/` keeps click's own BSD-3 license.
 
 ## Evaluation & Engineering Principles
 
 | Criterion | Summary & Measured Proof | Reference |
 |---|---|---|
-| **Code Quality** | 72 source files, `ruff` (incl. `C901 <= 15`) = 0 errors, `mypy --strict` = 0 errors, single-source config & state machine, structured error logging | [`CODE_QUALITY.md`](CODE_QUALITY.md), [`docs/DECISIONS.md`](docs/DECISIONS.md) |
+| **Code Quality** | 73 source files, `ruff` (incl. `C901 <= 15`) = 0 errors, `mypy --strict` = 0 errors, single-source config & state machine, structured error logging | [`CODE_QUALITY.md`](CODE_QUALITY.md), [`docs/DECISIONS.md`](docs/DECISIONS.md) |
 | **Security** | 5 trust boundaries, strict CSP (`default-src 'self'`), CSRF `Origin` checks, 16 KB body limit, rate limiting, XXE-hardened XML parser, `pip-audit` = 0, CodeQL | [`SECURITY.md`](SECURITY.md) |
-| **Testing** | 477 tests passing across 60 files, **90.68%** coverage (`>= 90%` CI gate), cross-OS CI + Docker smoke + live Harbor/verifier evidence | [`TESTING.md`](TESTING.md) |
+| **Testing** | 485 tests passing across 60 files, **90.71%** coverage (`>= 90%` CI gate), cross-OS CI + Docker smoke + live Harbor/verifier evidence | [`TESTING.md`](TESTING.md) |
 | **Efficiency** | Deterministic AST planning before LLM calls, shared `codekiln/verifier:env-*` image cache, `sandbox_concurrency=1` cap, SQLite WAL + indexes, `$0` Pages | [`EFFICIENCY.md`](EFFICIENCY.md), [`docs/DEPLOY.md`](docs/DEPLOY.md) |
 | **Accessibility** | WCAG 2.2 AA semantic landmarks, skip links, form labels, live regions (no `alert()`), `44px` targets, `3px` `:focus-visible`, `prefers-reduced-motion` | [`ACCESSIBILITY.md`](ACCESSIBILITY.md) |
 | **Problem Alignment** | One reusable pipeline on pinned `click 8.5.1`, Harbor `nop=0.0`/`oracle=1.0`, `5×5` diagonal matrix, 20/20 red-team blocks, 3-model solve spread | [`PROBLEM_ALIGNMENT.md`](PROBLEM_ALIGNMENT.md) |

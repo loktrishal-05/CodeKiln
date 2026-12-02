@@ -215,3 +215,28 @@ Variation is produced by construction and proved by execution:
 ### Manual-fix log
 - **Nov 27, symlink test on Windows:** `test_profile_rejects_invalid_toml_missing_dir_and_escaping_symlink` failed where unprivileged Windows hosts disallow symlinks; updated in #33 to skip symlink creation when `OSError` is raised while keeping Linux CI enforcement active.
 - **Nov 27, `repo_url` validation vs local paths:** `packaging/harbor.py` enforces `https://...` on `repo_url`, so `scripts/demo_run.sh` defaults to `https://github.com/pallets/click` in full mode and reserves local paths for `--dry-run`.
+
+## Integration, portal and live loop (Loktrishal K)
+
+Everything here wraps the pipeline above; no new gate. Agents propose, code decides.
+
+### Task sources: `from-commit`, `watch` (`synthesis/from_commit.py`)
+`codekiln from-commit REPO SHA` drafts a spec from a real feature commit: the first parent is the base, non-test changes are the reference diff, new `tests/test_*.py` functions are fail-to-pass, and the instruction comes from the commit message and test names. It only drafts; the Harbor gate (`codekiln verify`) decides validity. A local repo is exported with `git archive` (no `.git`, links and path escapes refused) and recorded as `local://<slug>`, so no host path leaks into the package. `codekiln watch REPO` is one pass of the live loop: it stages each new first-parent commit since a cursor file (`OUT/.watch`), skips non-feature commits with the reason, and is meant for cron or CI.
+
+### Private mode (`privacy.py`)
+`factory --private` refuses a remote model host unless it is allowed by name (loopback always is) and writes an egress receipt built from the billing ledger, not from anyone's say-so. A repo nobody published cannot be in training data, so the risk left is where the prompts go.
+
+### Host-side solver (`evaluation/host_solver.py`, `codekiln solve`)
+The model runs on the host and sees only `instruction.md` and the repo at the base commit. It answers with edits, code builds the diff, and the separate verifier container grades it, so the key never enters a container. One shot, so a rate is a lower bound. Measured rates per model are in `samples/solve/`.
+
+### Portal, queue and worker (`portal.py`, `jobs.py`, `worker.py`, `users.py`, `oidc.py`)
+`codekiln portal` is a thin web layer over the run ledger. Jobs live in the same SQLite file, so a restart loses nothing; input is validated once in `jobs.py` (https repo URL, full SHA, slot and budget caps). `codekiln worker` runs one `codekiln factory` child per job with portal credentials removed from its environment, so a job behaves like the same command typed by hand. Accounts have hashed, revocable tokens and admin/user roles, and users see their own jobs. OIDC sign-in uses the authorization-code flow with PKCE, hashed expiring sessions and a domain allow-list. Bind the portal to localhost or put TLS in front.
+
+### Hosted storage (`storage.py`)
+`codekiln publish` / `fetch` move sealed packages through S3-compatible buckets, verifying the manifest and refusing path traversal on fetch. Credentials stay on the host. See `DEPLOY.md` for the $0 setup (GitHub Pages dashboard, optional portal on an always-free VM).
+
+### Editor integration (`mcp_server.py`)
+`codekiln mcp` exposes planning, integrity checks and the Harbor gate to editor agents. Every tool returns what the manifest check, planner or Harbor reported; none lets the calling model assert a pass.
+
+### Real-run validation
+`VALIDATION.md` records end-to-end runs against Docker, Harbor and a live model, with each failure found and the regression test that fixed it. It supersedes the older "not exercised on real data" lines under Assumptions for the firewall-independent paths: the portal, worker, `from-commit`, jsoncpp/ctest and click runs were exercised for real. The zod/vitest adapter is still blocked upstream.

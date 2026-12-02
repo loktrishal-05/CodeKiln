@@ -16,6 +16,7 @@ import ast
 import difflib
 import json
 import subprocess
+from collections import Counter
 from collections.abc import Mapping
 from pathlib import Path, PurePosixPath
 
@@ -82,6 +83,9 @@ def build_diff(root: Path, edits: object) -> str:
             before[path] = _read(root, path, new=edit.get("op") == "new_file", i=i)
             after[path] = before[path] or ""
         after[path] = _apply(after[path], edit, path, i)
+    for path, new_src in after.items():
+        if new_src != (before[path] or ""):
+            _check_python_edits(before[path], new_src, path)
     parts = [_file_diff(p, before[p], after[p]) for p in after if after[p] != (before[p] or "")]
     if not parts:
         raise SynthesisError("the edits change nothing")
@@ -163,6 +167,50 @@ def _symbol_end(text: str, symbol: str, path: str, i: int) -> int:
         shown = ", ".join(sorted(names)[:40])
         raise SynthesisError(f"edit {i}: no top-level def/class named {symbol!r} in {path}; available: {shown}")
     return node.end_lineno or node.lineno
+
+
+def _is_overload(node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) -> bool:
+    return any(
+        (isinstance(d, ast.Name) and d.id == "overload")
+        or (isinstance(d, ast.Attribute) and d.attr == "overload")
+        for d in getattr(node, "decorator_list", ())
+    )
+
+
+def _def_counts(nodes: list[ast.stmt]) -> Counter[str]:
+    return Counter(
+        n.name for n in nodes
+        if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) and not _is_overload(n)
+    )
+
+
+def _check_python_edits(before: str | None, after: str, path: str) -> None:
+    """Reject edited Python files that fail syntax checks or silently shadow existing symbols/methods."""
+    if not path.endswith(".py"):
+        return
+    try:
+        after_tree = ast.parse(after)
+    except SyntaxError as e:
+        raise SynthesisError(f"{path}: edits produce invalid Python syntax: {e.msg}") from e
+    if before is None:
+        return
+    before_tree = ast.parse(before)
+    before_top, after_top = _def_counts(before_tree.body), _def_counts(after_tree.body)
+    for name, count in after_top.items():
+        if before_top[name] > 0 and count > before_top[name]:
+            raise SynthesisError(
+                f"{path} already defines {name!r}; add a new symbol instead of overwriting it"
+            )
+    after_classes = {n.name: n for n in after_tree.body if isinstance(n, ast.ClassDef)}
+    for cls in before_tree.body:
+        if not isinstance(cls, ast.ClassDef) or cls.name not in after_classes:
+            continue
+        before_m, after_m = _def_counts(cls.body), _def_counts(after_classes[cls.name].body)
+        for name, count in after_m.items():
+            if before_m[name] > 0 and count > before_m[name]:
+                raise SynthesisError(
+                    f"{path}: {cls.name} already defines {name!r}; add a new method or subclass instead of overwriting it"
+                )
 
 
 def _file_diff(path: str, old: str | None, new: str) -> str:

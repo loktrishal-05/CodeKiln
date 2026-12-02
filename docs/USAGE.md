@@ -136,6 +136,43 @@ codekiln factory ./my-repo --private --allow-egress api.openai.com
 
 Writes `egress_receipt.json` (host, calls, tokens) next to the run. A local model on `localhost` is always allowed.
 
+### Why, in one minute
+
+A model that reads your code is a second reader. A **cloud** model (OpenAI, Gemini, Groq) receives your code
+over the internet. A **local** model (Ollama) runs on your computer and receives nothing outside it. Private
+mode makes CodeKiln refuse to send code to any host you did not approve, and a local model needs no approval.
+CodeKiln does not include any model; you point it at one.
+
+`factory --private` covers `factory` only. To apply the same rule to every command that sends repo text to a
+model (`synth`, `ideate`, `solve`, `probe --adversarial`, `red-team`, `test-critic`, `blind-read`,
+`blind-panel`), turn it on once in `.env`:
+
+```
+CODEKILN_PRIVATE=1
+CODEKILN_ALLOW_EGRESS=            # empty: no remote host allowed. Or: api.openai.com,generativelanguage.googleapis.com
+```
+
+A `--base-url` flag is checked too. If a command is refused, the message says which host and how to allow it.
+
+### Run fully local with Ollama (nothing leaves your machine)
+
+1. Install Ollama from https://ollama.com and start it (`ollama --version` should print a version).
+2. Download a coding model once (4-5 GB): `ollama pull qwen2.5-coder:7b`
+3. Put this in `.env`:
+   ```
+   CODEKILN_PRIVATE=1
+   CODEKILN_LLM_BASE_URL=http://localhost:11434/v1
+   CODEKILN_LLM_API_KEY=ollama        # any non-empty text; Ollama ignores it
+   CODEKILN_LLM_MODEL=qwen2.5-coder:7b
+   CODEKILN_LLM_INPUT_USD_PER_1K=0
+   CODEKILN_LLM_OUTPUT_USD_PER_1K=0
+   ```
+4. Run as usual: `codekiln factory ./my-repo --private`. Docker must be running for the Harbor gates.
+5. Check `egress_receipt.json` next to the run: the host should be `localhost`.
+
+Small local models write weaker specs, so expect more candidates rejected by the gates. That is the gates
+working, not a bug. Use a larger model if the yield is too low.
+
 ## From your editor
 
 `codekiln mcp` serves doctor, list_packages, check_integrity, plan_tasks and verify_package to Claude Code,

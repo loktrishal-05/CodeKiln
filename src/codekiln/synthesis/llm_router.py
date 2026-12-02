@@ -9,6 +9,7 @@ import logging
 import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -57,12 +58,25 @@ class ModelConfig:
     model: str
     temperature: float = 0.2
     max_tokens: int = 8000
+    reasoning_effort: str = ""
 
     def __post_init__(self) -> None:
         if not self.api_key:
             raise RouterError("CODEKILN_LLM_API_KEY is not set")
         if not self.model:
             raise RouterError("CODEKILN_LLM_MODEL is not set")
+
+
+def _reasoning_effort(config: ModelConfig) -> str:
+    """Bounded reasoning effort on Gemini 2.5/3 OpenAI endpoints so synthesis calls finish inside 120 s."""
+    if config.reasoning_effort:
+        return config.reasoning_effort
+    host = urllib.parse.urlsplit(config.base_url).hostname or ""
+    if host == "generativelanguage.googleapis.com" and config.model.removeprefix("models/").startswith(
+        ("gemini-2.5", "gemini-3")
+    ):
+        return "low"
+    return ""
 
 
 def complete(config: ModelConfig, messages: list[dict[str, str]], post: Post) -> str:
@@ -74,6 +88,8 @@ def complete(config: ModelConfig, messages: list[dict[str, str]], post: Post) ->
         "temperature": config.temperature,
         "max_tokens": config.max_tokens,
     }
+    if effort := _reasoning_effort(config):
+        payload["reasoning_effort"] = effort
     headers = {"Authorization": f"Bearer {config.api_key}", "Content-Type": "application/json"}
     for _ in range(EMPTY_RETRIES + 1):
         try:

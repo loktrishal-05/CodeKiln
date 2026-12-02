@@ -32,12 +32,22 @@ def reward(status: dict[str, str], f2p: list[str], p2p: list[str]) -> float:
     return sum(status.get(n) == "passed" for n in f2p) / len(f2p)
 
 
-def main(junit_path: str, f2p_path: str, p2p_path: str, out_dir: str) -> None:
-    p = Path(junit_path)
-    xml_text = p.read_text(errors="replace", encoding="utf-8") if p.is_file() else ""
-    status = parse_junit(xml_text)
+def main(*args: str) -> None:
+    if len(args) < 4:
+        raise SystemExit("usage: reward.py <junit.xml>... <f2p.json> <p2p.json> <out_dir>")
+    *junit_paths, f2p_path, p2p_path, out_dir = args
+    status: dict[str, str] = {}
+    for jp in junit_paths:
+        p = Path(jp)
+        xml_text = p.read_text(errors="replace", encoding="utf-8") if p.is_file() else ""
+        status.update(parse_junit(xml_text))
     f2p = json.loads(Path(f2p_path).read_text(encoding="utf-8"))
     p2p = json.loads(Path(p2p_path).read_text(encoding="utf-8"))
+    for n in (*f2p, *p2p):
+        if n not in status and "::" not in n and f"{n}::{n}" in status:
+            status[n] = status[f"{n}::{n}"]
+    for n in f2p:
+        status.setdefault(n, "failed")
     Path(out_dir, "results.json").write_text(
         json.dumps(status, indent=0), encoding="utf-8", newline="\n"
     )
@@ -47,5 +57,4 @@ def main(junit_path: str, f2p_path: str, p2p_path: str, out_dir: str) -> None:
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:5])
-
+    main(*sys.argv[1:])

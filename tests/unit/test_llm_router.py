@@ -248,3 +248,24 @@ def test_every_repair_message_restates_the_format_rules() -> None:
         LLMWriter(CONFIG, post=post, retries=2).write(PLAN, repo="click", base_commit="abc")
     repairs = seen[1:]  # the first call carries the prompt itself
     assert len(repairs) == 2 and all(FORMAT_RULES in r and r.startswith("Rejected:") for r in repairs)
+
+
+def test_gemini_reasoning_models_default_to_low_effort() -> None:
+    seen: list[dict[str, object]] = []
+
+    def post(url: str, headers: dict[str, str], payload: dict[str, object]) -> Mapping[str, object]:
+        seen.append(payload)
+        return reply('{"ok": true}')
+
+    gemini = ModelConfig(
+        base_url="https://generativelanguage.googleapis.com/v1beta/openai",
+        api_key="sk-test",
+        model="gemini-3-flash-preview",
+    )
+    complete(gemini, [{"role": "user", "content": "hi"}], post)
+    complete(CONFIG, [{"role": "user", "content": "hi"}], post)
+    complete(ModelConfig("https://llm.test/v1", "sk-test", "o3", reasoning_effort="medium"),
+             [{"role": "user", "content": "hi"}], post)
+    assert seen[0]["reasoning_effort"] == "low"
+    assert "reasoning_effort" not in seen[1]
+    assert seen[2]["reasoning_effort"] == "medium"

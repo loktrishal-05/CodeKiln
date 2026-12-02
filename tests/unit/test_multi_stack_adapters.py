@@ -106,6 +106,30 @@ def test_reward_junit_parses_vitest_and_ctest_xml(tmp_path: Path) -> None:
     reward_junit.main(str(junit), str(f2p), str(p2p), str(tmp_path))
     assert (tmp_path / "reward.txt").read_text(encoding="utf-8") == "0.0"
 
+    # Multiple JUnit XML files (e.g. P2P suite + separate CTest feature suite) and missing F2P
+    feat_xml = tmp_path / "feature_junit.xml"
+    feat_xml.write_text(
+        '<testsuite><testcase classname="test_feat" name="test_feat"/></testsuite>',
+        encoding="utf-8",
+    )
+    f2p.write_text(json.dumps(["test_feat::test_feat", "test_missing::missing"]), encoding="utf-8")
+    p2p.write_text(json.dumps(["zod.test.ts::parses strict schema"]), encoding="utf-8")
+    reward_junit.main(str(junit), str(feat_xml), str(f2p), str(p2p), str(tmp_path))
+    assert (tmp_path / "reward.txt").read_text(encoding="utf-8") == "0.5"
+    merged = json.loads((tmp_path / "results.json").read_text(encoding="utf-8"))
+    assert merged["test_missing::missing"] == "failed"
+
+    # Bare CTest test IDs (without 'classname::') resolve when CTest emits classname == name
+    f2p.write_text(json.dumps(["test_feat"]), encoding="utf-8")
+    p2p.write_text(json.dumps(["jsoncpp_test"]), encoding="utf-8")
+    ctest_xml = tmp_path / "ctest.xml"
+    ctest_xml.write_text(
+        '<testsuite><testcase classname="jsoncpp_test" name="jsoncpp_test"/></testsuite>',
+        encoding="utf-8",
+    )
+    reward_junit.main(str(ctest_xml), str(feat_xml), str(f2p), str(p2p), str(tmp_path))
+    assert (tmp_path / "reward.txt").read_text(encoding="utf-8") == "1.0"
+
 
 def test_write_adapted_task_for_zod_and_jsoncpp(tmp_path: Path) -> None:
     zod_dir = write_adapted_task(

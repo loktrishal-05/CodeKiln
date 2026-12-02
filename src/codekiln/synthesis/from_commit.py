@@ -113,3 +113,11 @@ def draft_spec(repo: Path, commit: str) -> FeatureSpec:
 def base_of(repo: Path, commit: str) -> str:
     """The first parent of COMMIT: the base commit the task is built on."""
     return _git(repo, "rev-parse", "--verify", f"{commit}^1").strip()
+
+
+def new_commits(repo: Path, since: str | None, branch: str = "HEAD") -> list[str]:
+    """First-parent commits on BRANCH after SINCE (oldest first); with no SINCE, just the tip."""
+    if since is None:
+        return [_git(repo, "rev-parse", "--verify", f"{branch}^{{commit}}").strip()]
+    shas = _git(repo, "rev-list", "--first-parent", "--reverse", f"{since}..{branch}").split()
+    return shas
