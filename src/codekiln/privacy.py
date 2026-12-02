@@ -29,8 +29,9 @@ def check_egress(base_url: str, allow: Iterable[str] = ()) -> str:
     if host in LOOPBACK or host in {a.strip().lower() for a in allow}:
         return host
     raise PrivacyError(
-        f"private mode: refusing to send repository text to {host}. Use a local model, or pass "
-        f"--allow-egress {host} to say you accept that host seeing this code."
+        f"private mode: refusing to send repository text to {host}, so your code stays on this machine.\n"
+        f"  To keep it private: use a local model (see docs/USAGE.md, 'Private code').\n"
+        f"  To allow {host} to see this code: pass --allow-egress {host}, or set CODEKILN_ALLOW_EGRESS={host} in .env."
     )
 
 
