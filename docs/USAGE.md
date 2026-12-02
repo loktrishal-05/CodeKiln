@@ -136,6 +136,23 @@ codekiln factory ./my-repo --private --allow-egress api.openai.com
 
 Writes `egress_receipt.json` (host, calls, tokens) next to the run. A local model on `localhost` is always allowed.
 
+`factory --private` covers `factory` only. To apply the same rule to every command that sends repo text to a
+model (`synth`, `ideate`, `solve`, `probe --adversarial`, `red-team`, `test-critic`, `blind-read`, `blind-panel`),
+set it in `.env`: `CODEKILN_PRIVATE=1`, and `CODEKILN_ALLOW_EGRESS=host1,host2` for any remote host you accept.
+Even a `--base-url` flag is checked.
+
+A fully local run, with no host able to see the code (Ollama; pull a coding model first, e.g. `ollama pull qwen2.5-coder:7b`):
+
+```
+CODEKILN_PRIVATE=1
+CODEKILN_LLM_BASE_URL=http://localhost:11434/v1
+CODEKILN_LLM_API_KEY=ollama        # any non-empty string; Ollama ignores it
+CODEKILN_LLM_MODEL=qwen2.5-coder:7b
+```
+
+Small local models write weaker specs, so expect more candidates rejected by the gates. That is the gates
+working, not a bug. Cost is $0 (set the per-1k prices to 0).
+
 ## From your editor
 
 `codekiln mcp` serves doctor, list_packages, check_integrity, plan_tasks and verify_package to Claude Code,
