@@ -1,0 +1,132 @@
+[
+  {
+    "package": "click-completion-enabled",
+    "model": "openai/gpt-oss-20b",
+    "attempts": 3,
+    "passed": 0,
+    "solve_rate": 0.0,
+    "mean_reward": 0.25,
+    "outcomes": [
+      {
+        "outcome": "failed",
+        "reward": 0.75,
+        "detail": ""
+      },
+      {
+        "outcome": "no_patch",
+        "reward": 0.0,
+        "detail": "model did not name files to read"
+      },
+      {
+        "outcome": "no_patch",
+        "reward": 0.0,
+        "detail": "model did not name files to read"
+      }
+    ],
+    "method": "host-side one-shot (file pick + edits), graded by the hardened verifier; a lower bound"
+  },
+  {
+    "package": "click-parse-bool",
+    "model": "openai/gpt-oss-20b",
+    "attempts": 3,
+    "passed": 0,
+    "solve_rate": 0.0,
+    "mean_reward": 0.0,
+    "outcomes": [
+      {
+        "outcome": "no_patch",
+        "reward": 0.0,
+        "detail": "model call failed: provider returned an empty completion"
+      },
+      {
+        "outcome": "no_patch",
+        "reward": 0.0,
+        "detail": "model call failed: provider returned an empty completion"
+      },
+      {
+        "outcome": "no_patch",
+        "reward": 0.0,
+        "detail": "model call failed: provider returned an empty completion"
+      }
+    ],
+    "method": "host-side one-shot (file pick + edits), graded by the hardened verifier; a lower bound"
+  },
+  {
+    "package": "click-parse-json-param",
+    "model": "openai/gpt-oss-20b",
+    "attempts": 3,
+    "passed": 0,
+    "solve_rate": 0.0,
+    "mean_reward": 0.0,
+    "outcomes": [
+      {
+        "outcome": "no_patch",
+        "reward": 0.0,
+        "detail": "no applicable edits: edit 2: no top-level def/class named 'class Context' in src/click/core.py; available: Argument, Command, CommandCollection, Context, Group, Option, Parameter, ParameterSource, _BaseCommand, _FakeSubclassCheck, _MultiCommand, __getattr__, _check_iter, _check_nested_chain, _comple"
+      },
+      {
+        "outcome": "no_patch",
+        "reward": 0.0,
+        "detail": "no applicable edits: edit 2: no top-level def/class named 'import json' in src/click/core.py; available: Argument, Command, CommandCollection, Context, Group, Option, Parameter, ParameterSource, _BaseCommand, _FakeSubclassCheck, _MultiCommand, __getattr__, _check_iter, _check_nested_chain, _complete"
+      },
+      {
+        "outcome": "no_patch",
+        "reward": 0.0,
+        "detail": "no applicable edits: edit 2: no top-level def/class named 'class Context' in src/click/core.py; available: Argument, Command, CommandCollection, Context, Group, Option, Parameter, ParameterSource, _BaseCommand, _FakeSubclassCheck, _MultiCommand, __getattr__, _check_iter, _check_nested_chain, _comple"
+      }
+    ],
+    "method": "host-side one-shot (file pick + edits), graded by the hardened verifier; a lower bound"
+  },
+  {
+    "package": "click-prompt-int-range",
+    "model": "openai/gpt-oss-20b",
+    "attempts": 3,
+    "passed": 0,
+    "solve_rate": 0.0,
+    "mean_reward": 0.222,
+    "outcomes": [
+      {
+        "outcome": "no_patch",
+        "reward": 0.0,
+        "detail": "model call failed: provider returned an empty completion"
+      },
+      {
+        "outcome": "failed",
+        "reward": 0.6666666666666666,
+        "detail": ""
+      },
+      {
+        "outcome": "no_patch",
+        "reward": 0.0,
+        "detail": "model call failed: provider returned HTTP 400: Tool choice is none, but model called a tool"
+      }
+    ],
+    "method": "host-side one-shot (file pick + edits), graded by the hardened verifier; a lower bound"
+  },
+  {
+    "package": "click-result-contains",
+    "model": "openai/gpt-oss-20b",
+    "attempts": 3,
+    "passed": 0,
+    "solve_rate": 0.0,
+    "mean_reward": 0.0,
+    "outcomes": [
+      {
+        "outcome": "no_patch",
+        "reward": 0.0,
+        "detail": "model call failed: provider returned an empty completion"
+      },
+      {
+        "outcome": "no_patch",
+        "reward": 0.0,
+        "detail": "model did not name files to read"
+      },
+      {
+        "outcome": "no_patch",
+        "reward": 0.0,
+        "detail": "model call failed: provider returned HTTP 400: Tool choice is none, but model called a tool"
+      }
+    ],
+    "method": "host-side one-shot (file pick + edits), graded by the hardened verifier; a lower bound"
+  }
+]
