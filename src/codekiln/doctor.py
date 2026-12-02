@@ -1,8 +1,11 @@
+import logging
 import shutil
 import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -22,7 +25,8 @@ def _run(cmd: list[str]) -> str | None:
         return None
     try:
         p = subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=20)
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError) as exc:
+        log.debug("doctor check %s failed: %s", cmd[0], exc)
         return None
     return p.stdout.strip() if p.returncode == 0 else None
 

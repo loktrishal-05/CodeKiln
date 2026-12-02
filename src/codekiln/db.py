@@ -39,6 +39,9 @@ CREATE TABLE IF NOT EXISTS portal_sessions (
 CREATE TABLE IF NOT EXISTS portal_oidc_attempts (
   state TEXT PRIMARY KEY NOT NULL, nonce TEXT NOT NULL, verifier TEXT NOT NULL,
   expires_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_candidates_run_status ON task_candidates(run_id, status);
+CREATE INDEX IF NOT EXISTS idx_val_exec_cand_phase ON validation_executions(candidate_id, phase);
+CREATE INDEX IF NOT EXISTS idx_jobs_status_id ON jobs(status, id);
 """
 
 
@@ -49,6 +52,7 @@ def idempotency_key(repo: str, commit: str, mode: str, slot: int) -> str:
 def connect(path: str, *, check_same_thread: bool = True) -> sqlite3.Connection:
     con = sqlite3.connect(path, check_same_thread=check_same_thread)
     con.execute("PRAGMA journal_mode=WAL")
+    con.execute("PRAGMA busy_timeout=5000")
     con.execute("PRAGMA foreign_keys=ON")
     con.executescript(SCHEMA)
     # `connect` is also called on ledgers made before a new column existed.
@@ -62,4 +66,5 @@ def connect(path: str, *, check_same_thread: bool = True) -> sqlite3.Connection:
             con.execute("BEGIN IMMEDIATE")
             if "created_by" not in {row[1] for row in con.execute("PRAGMA table_info(jobs)")}:
                 con.execute("ALTER TABLE jobs ADD COLUMN created_by TEXT")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_jobs_owner_id ON jobs(created_by, id)")
     return con

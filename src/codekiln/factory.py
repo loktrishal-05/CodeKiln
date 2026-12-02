@@ -7,10 +7,13 @@ probes, the scrubber). The Harbor runners are injected so the whole loop is test
 """
 import hashlib
 import json
+import logging
 import sqlite3
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+
+log = logging.getLogger(__name__)
 
 from codekiln.billing.ledger import Budget, BudgetExceeded
 from codekiln.config import Settings
@@ -159,7 +162,8 @@ def _try_repair(ctx: Context, cid: int, package: Path, budget: Budget | None) ->
             budget.start_candidate(cid)  # the retry is billed to the candidate it repairs
             budget.guard()
         return repair(ctx.con, cid, ctx.writer, ctx.workspace, package, ctx.repo, ctx.commit)
-    except BudgetExceeded:
+    except BudgetExceeded as exc:
+        log.info("repair halted by budget for candidate %s: %s", cid, exc)
         return False
 
 

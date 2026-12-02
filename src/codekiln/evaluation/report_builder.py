@@ -7,6 +7,7 @@ Reads the SQLite ledger for RUN_ID, plus (optional) the packaged tasks dir and t
 import csv
 import itertools
 import json
+import logging
 import sqlite3
 import tomllib
 from html import escape
@@ -16,6 +17,8 @@ from typing import Any
 
 from codekiln.packaging.packager import verify_manifest
 from codekiln.states import PIPELINE, State
+
+log = logging.getLogger(__name__)
 
 # Incandescence scale for the matrix: cold firebrick -> white heat (reward 0.0 -> 1.0).
 _HEAT = [(0.0, (0x2B, 0x2F, 0x38)), (0.25, (0x7A, 0x24, 0x14)), (0.5, (0xC2, 0x4A, 0x0E)),
@@ -103,7 +106,7 @@ def _matrix(m: dict[str, Any] | None) -> str:
         bits += [f"{_e(b)} fails its own tests" for b in m["broken"]]
         bits += [f"{len(m['crashed'])} trial(s) crashed"] if m["crashed"] else []
         verdict = f'<p class="bad">Not distinct: {"; ".join(bits)}.</p>'
-    return (f'{verdict}<div class="scroll"><table class="matrix"><caption>Rows: reference solution. '
+    return (f'{verdict}<div class="scroll" tabindex="0" role="region" aria-label="Cross-task oracle matrix"><table class="matrix"><caption>Rows: reference solution. '
             f"Columns: tests it was run against. Cell: Harbor oracle reward.</caption>"
             f"<thead><tr><td></td>{head}</tr></thead><tbody>{body}</tbody></table></div>")
 
@@ -116,7 +119,8 @@ def _logged(d: Path, agent: str) -> list[float] | None:
     p = d.parent / "harbor_logs" / d.name / f"{agent}.json"
     try:
         return [float(json.loads(p.read_text(encoding="utf-8"))["reward"])]
-    except (OSError, KeyError, TypeError, ValueError):
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        log.debug("skipping unreadable harbor log %s: %s", p, exc)
         return None
 
 
@@ -128,7 +132,8 @@ def _checks(d: Path) -> list[tuple[str, bool | None]]:
     def load(name: str) -> dict[str, Any]:
         try:
             return _mapping(json.loads((d / name).read_text(encoding="utf-8")))
-        except (OSError, ValueError):
+        except (OSError, ValueError) as exc:
+            log.debug("skipping unreadable artifact %s: %s", d / name, exc)
             return {}
 
     rtm, audit, dossier = load("rtm_map.json"), load("security_audit.json"), load("mutation_dossier.json")
@@ -167,7 +172,7 @@ def _checklist(root: Path | None) -> str:
             cells += ('<td class="ok">pass</td>' if v else '<td class="bad">FAIL</td>' if v is False
                       else "<td>-</td>")
         rows += f"<tr><th scope=\"row\">{_e(label)}</th>{cells}</tr>"
-    return ('<div class="scroll"><table class="tasks"><thead><tr><th scope="col">Check (task and outcome validity)'
+    return ('<div class="scroll" tabindex="0" role="region" aria-label="Validity checklist"><table class="tasks"><thead><tr><th scope="col">Check (task and outcome validity)'
             f"</th>{head}</tr></thead><tbody>{rows}</tbody></table></div>"
             '<p class="path">Modelled on the Agentic Benchmark Checklist (arXiv 2507.02825). Every answer is read from a '
             "file the pipeline wrote; '-' means that file is missing, not that the check passed.</p>")
@@ -224,7 +229,7 @@ def _packages(root: Path | None) -> str:
             f'{_rewards(m["nop_rewards"], 0.0)}{_rewards(m["oracle_rewards"], 1.0)}'
             f'<td class="n">{"-" if kill is None else f"{100 * kill:.0f}%"}</td></tr>'
         )
-    return ('<div class="scroll"><table class="tasks"><thead><tr><th scope="col">Task</th>'
+    return ('<div class="scroll" tabindex="0" role="region" aria-label="Shipped tasks"><table class="tasks"><thead><tr><th scope="col">Task</th>'
             '<th scope="col">Category</th><th scope="col">Level</th><th scope="col">Feature tests</th>'
             '<th scope="col">Regression tests</th><th scope="col">nop reward (want 0)</th>'
             '<th scope="col">oracle reward (want 1)</th><th scope="col">Mutants killed</th></tr>'
@@ -245,7 +250,8 @@ def _graveyard(cands: list[dict[str, Any]]) -> str:
 def _load(p: Path) -> dict[str, Any]:
     try:
         return _mapping(json.loads(p.read_text(encoding="utf-8")))
-    except (OSError, ValueError):
+    except (OSError, ValueError) as exc:
+        log.debug("skipping unreadable json %s: %s", p, exc)
         return {}
 
 
@@ -339,7 +345,8 @@ def _solves(root: Path | None) -> str:
     for f in sorted(root.glob("solve_*.json")) if root and root.is_dir() else []:
         try:
             data = json.loads(f.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except (OSError, ValueError) as exc:
+            log.debug("skipping unreadable solve report %s: %s", f, exc)
             continue
         results += [r for r in data if isinstance(r, dict) and "package" in r and "model" in r] \
             if isinstance(data, list) else []
@@ -371,7 +378,7 @@ def _solves(root: Path | None) -> str:
         "grades each diff. One-shot (pick files, then edits), so a rate is a <b>lower bound</b> on what an "
         "agent loop would score. &quot;No result&quot; = no applicable patch, a crash or a blocked diff, "
         "counted as not solved.</p>"
-        f'<div class="scroll"><table class="matrix"><caption>Cell: solved / attempts.</caption>'
+        f'<div class="scroll" tabindex="0" role="region" aria-label="Model solve rates"><table class="matrix"><caption>Cell: solved / attempts.</caption>'
         f'<thead><tr><td></td>{head}<th scope="col">All</th></tr></thead><tbody>{body}</tbody></table></div>'
     )
 

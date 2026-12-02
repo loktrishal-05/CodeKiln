@@ -143,3 +143,30 @@ def test_cancel_queued_job_enforces_ownership_and_state(tmp_path: Path) -> None:
     cancelled = c.post(f"/api/jobs/{jid}/cancel", headers=ah)
     assert cancelled.status_code == 200 and cancelled.json()["status"] == "CANCELLED"
     assert c.post(f"/api/jobs/{jid}/cancel", headers=ah).status_code == 409
+
+
+def test_portal_security_headers_csrf_body_limit_and_rate_limit(tmp_path: Path) -> None:
+    c = _client(tmp_path)
+    home = c.get("/")
+    csp = home.headers["content-security-policy"]
+    assert "default-src 'self'" in csp and "'unsafe-inline'" not in csp
+    assert home.headers["x-content-type-options"] == "nosniff"
+    assert home.headers["x-frame-options"] == "DENY"
+    assert home.headers["referrer-policy"] == "no-referrer"
+
+    css = c.get("/app.css")
+    js = c.get("/app.js")
+    assert css.status_code == 200 and "skip-link" in css.text
+    assert js.status_code == 200 and "AbortSignal.timeout" in js.text
+
+    # Cross-site and malformed Origin headers are refused with 403 (never 500)
+    assert c.post("/api/jobs", headers={**H, "Origin": "https://evil.example"}, json={"repo": REPO}).status_code == 403
+    assert c.post("/api/jobs", headers={**H, "Origin": "://malformed"}, json={"repo": REPO}).status_code == 403
+
+    # Oversized body is rejected with 413
+    big = "x" * 20_000
+    assert c.post("/login", json={"token": big}).status_code == 413
+
+    # Login brute-force hits 429 with Retry-After
+    statuses = [c.post("/login", json={"token": "wrong-token"}).status_code for _ in range(16)]
+    assert statuses[-1] == 429

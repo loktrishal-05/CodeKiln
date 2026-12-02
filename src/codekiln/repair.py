@@ -5,10 +5,13 @@ The model is never asked whether its work is good. It is shown the evidence the 
 for a corrected spec; the corrected package then goes through the same gates from the start.
 """
 import json
+import logging
 import re
 import shutil
 import sqlite3
 from pathlib import Path
+
+log = logging.getLogger(__name__)
 
 from codekiln.packaging.harbor import PackageError
 from codekiln.planner.models import load_plan
@@ -78,7 +81,8 @@ def repair(con: sqlite3.Connection, cid: int, writer: Writer, workspace: Path | 
             return False
         shutil.rmtree(package, ignore_errors=True)  # nothing of the failed attempt (dossier, P2P) may survive
         write_package(package, spec, repo_url=repo, base_commit=commit)
-    except (SynthesisError, RouterError, PackageError, OSError, ValueError, KeyError):
+    except (SynthesisError, RouterError, PackageError, OSError, ValueError, KeyError) as exc:
+        log.warning("repair synthesis failed for candidate %s: %s", cid, exc)
         return False
     con.execute("UPDATE task_candidates SET status = ?, rejection_reason = NULL WHERE id = ?",
                 (State.BLIND_READER_OK.value, cid))

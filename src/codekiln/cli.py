@@ -2,7 +2,7 @@ import json
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Protocol
+from typing import TYPE_CHECKING, Annotated, Any, Protocol
 
 import typer
 
@@ -228,6 +228,61 @@ def doctor() -> None:
     typer.echo("ready: try `harbor run -p samples/click-parse-bool -a oracle -k 1 -o runs/try -y`")
 
 
+def _metered_setup(
+    settings: Settings,
+    run_id: int,
+    *,
+    model: str | None = None,
+    base_url: str | None = None,
+    max_budget_usd: float | None = None,
+    ledger_csv: Path | None = None,
+) -> tuple[Any, Any, Any]:
+    """Build ModelConfig, BillingLedger, and Budget once for metered CLI commands."""
+    from codekiln.billing.ledger import BillingLedger, Budget, Pricing
+    from codekiln.synthesis.llm_router import RouterError
+
+    try:
+        config = _model_config(settings, base_url=base_url, model=model)
+    except RouterError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(2) from e
+    pricing = Pricing(settings.llm_input_usd_per_1k, settings.llm_output_usd_per_1k)
+    bills = BillingLedger(ledger_csv or Path(settings.billing_ledger), pricing)
+    cap = settings.max_budget_usd if max_budget_usd is None else max_budget_usd
+    return config, bills, Budget(bills, run_id, cap, config.model, pricing)
+
+
+def _resolve_factory_run(
+    con: Any,
+    repo: str | None,
+    run_id: int | None,
+    slots: int,
+    workdir: Path,
+    calibration: Path | None,
+    commit: str | None,
+) -> tuple[int, Path | None]:
+    """Plan a new factory run or locate the workspace of a resumed run."""
+    from codekiln.pipeline import workspace_path
+
+    if repo is not None:
+        try:
+            s = run_pipeline(repo, slots, con, workdir, remap=_remap(calibration), commit=commit)
+        except IngestionError as e:
+            typer.echo(f"ingestion failed: {e}", err=True)
+            raise typer.Exit(1) from e
+        typer.echo(f"run {s.run_id}: planned {s.new + s.existing} candidates at {s.base_commit[:12]}")
+        return s.run_id, s.workspace
+    if run_id is None:
+        typer.echo("give exactly one of REPO (new run) or --run-id (resume)", err=True)
+        raise typer.Exit(2)
+    row = con.execute(
+        "SELECT r.url, r.base_commit FROM factory_runs f JOIN repositories r ON r.id = f.repo_id"
+        " WHERE f.id = ?", (run_id,),
+    ).fetchone()
+    ws = workspace_path(row[0], row[1], workdir) if row else None
+    return run_id, (ws if ws is not None and ws.is_dir() else None)
+
+
 @app.command()
 def factory(
     repo: str | None = typer.Argument(None, help="Git URL, directory or zip to plan from (new run)."),
@@ -255,11 +310,9 @@ def factory(
     Harbor and Docker must be installed. Re-running with --run-id resumes from the ledger.
     With --agent a model only chooses which allowed action runs next; the gates still decide.
     """
-    from codekiln.billing.ledger import BillingLedger, Budget, Pricing
     from codekiln.factory import run_factory
     from codekiln.orchestrator import LLMChooser
-    from codekiln.pipeline import workspace_path
-    from codekiln.synthesis.llm_router import LLMWriter, RouterError, http_post
+    from codekiln.synthesis.llm_router import LLMWriter, http_post
 
     if (repo is None) == (run_id is None):
         typer.echo("give exactly one of REPO (new run) or --run-id (resume)", err=True)
@@ -276,35 +329,11 @@ def factory(
             raise typer.Exit(2) from e
     ledger = db or Path(settings.db_path)
     con = connect(str(ledger))
-    workspace: Path | None = None
-    if repo is not None:
-        try:
-            s = run_pipeline(repo, slots, con, workdir, remap=_remap(calibration), commit=commit)
-        except IngestionError as e:
-            typer.echo(f"ingestion failed: {e}", err=True)
-            raise typer.Exit(1) from e
-        run_id, workspace = s.run_id, s.workspace
-        typer.echo(f"run {run_id}: planned {s.new + s.existing} candidates at {s.base_commit[:12]}")
-    assert run_id is not None
-    try:
-        config = _model_config(settings, base_url=base_url, model=model)
-    except RouterError as e:
-        typer.echo(str(e), err=True)
-        raise typer.Exit(2) from e
-    pricing = Pricing(settings.llm_input_usd_per_1k, settings.llm_output_usd_per_1k)
-    bills = BillingLedger(ledger_csv or Path(settings.billing_ledger), pricing)
-    budget = Budget(
-        bills, run_id, settings.max_budget_usd if max_budget_usd is None else max_budget_usd,
-        config.model, pricing,
+    run_id, workspace = _resolve_factory_run(con, repo, run_id, slots, workdir, calibration, commit)
+    config, bills, budget = _metered_setup(
+        settings, run_id, model=model, base_url=base_url,
+        max_budget_usd=max_budget_usd, ledger_csv=ledger_csv,
     )
-    if workspace is None:  # a resumed run: find the checkout the planner made
-        row = con.execute(
-            "SELECT r.url, r.base_commit FROM factory_runs f JOIN repositories r ON r.id = f.repo_id"
-            " WHERE f.id = ?", (run_id,),
-        ).fetchone()
-        workspace = workspace_path(row[0], row[1], workdir) if row else None
-    if workspace is not None and not workspace.is_dir():
-        workspace = None  # no checkout on this machine: writers just get no Repo Scout pack
     chooser = LLMChooser(config, post=budget.meter_post(http_post), budget=budget) if agent else None
     result = run_factory(
         con, run_id, writer=LLMWriter(config, post=budget.meter_post(http_post)),
@@ -877,6 +906,56 @@ def firewall(
         raise typer.Exit(1)
 
 
+def _propose_extra_mutants(
+    settings: Settings,
+    package: Path,
+    work: Path,
+    workdir: Path,
+    adversarial: int,
+    run_id: int | None,
+    ledger_csv: Path | None,
+    model: str | None,
+    base_url: str | None,
+) -> tuple[Any, ...]:
+    from codekiln.billing.ledger import BudgetExceeded
+    from codekiln.pipeline import checkout_for_package
+    from codekiln.synthesis.llm_router import RouterError, http_post
+    from codekiln.validation import adversarial as adv
+    from codekiln.validation.verify import find_candidate
+
+    if run_id is None:
+        typer.echo("--run-id is required when --adversarial is used (for metering)", err=True)
+        raise typer.Exit(2)
+    db = Path(settings.db_path)
+    if not db.exists():
+        typer.echo(f"No ledger at {db}. Run `codekiln run <repo>` first.", err=True)
+        raise typer.Exit(2)
+    config, _, budget = _metered_setup(settings, run_id, model=model, base_url=base_url, ledger_csv=ledger_csv)
+    with closing(connect(str(db))) as con:
+        budget.start_candidate(find_candidate(con, package) or 0)
+    workspace = checkout_for_package(package, workdir)
+    if workspace is None:
+        typer.echo("warn: no checkout of the repo; the model must write a raw diff (rarely applies)", err=True)
+    writer = adv.LLMAdversarialWriter(config, post=budget.meter_post(http_post), workspace=workspace)
+    try:
+        budget.guard()
+        mutants, rejected = adv.propose_mutants(
+            (package / "instruction.md").read_text(encoding="utf-8"),
+            (package / "solution" / "reference.diff").read_text(encoding="utf-8"),
+            writer, n=adversarial,
+        )
+    except BudgetExceeded as e:
+        typer.echo(f"stopped: BUDGET_EXCEEDED: {e}", err=True)
+        raise typer.Exit(1) from e
+    except (adv.AdversarialError, RouterError, OSError) as e:
+        typer.echo(f"adversarial proposal failed: {e}", err=True)
+        raise typer.Exit(2) from e
+    adv.report_rejected(rejected, work / package.name / "adversarial_rejected.json")
+    for reason in rejected:
+        typer.echo(f"  skipped mutant: {reason}", err=True)
+    return tuple(mutants)
+
+
 @app.command()
 def probe(
     package: Path,
@@ -892,68 +971,18 @@ def probe(
     concurrency: int | None = typer.Option(None, min=1),
 ) -> None:
     """Run mutation probes on PACKAGE; --adversarial N adds model-written wrong solutions."""
-    from codekiln.billing.ledger import BillingLedger, Budget, BudgetExceeded, Pricing
-    from codekiln.synthesis.llm_router import RouterError, http_post
-    from codekiln.validation import adversarial as adv
     from codekiln.validation.mutation_probe import Mutant, probe_package, write_dossier
-    from codekiln.validation.verify import find_candidate
 
     settings = Settings()
-    extra: tuple[Mutant, ...] = ()
-    if adversarial:
-        if run_id is None:
-            typer.echo("--run-id is required when --adversarial is used (for metering)", err=True)
-            raise typer.Exit(2)
-        db = Path(settings.db_path)
-        if not db.exists():
-            typer.echo(f"No ledger at {db}. Run `codekiln run <repo>` first.", err=True)
-            raise typer.Exit(2)
-        try:
-            config = _model_config(settings, base_url=base_url, model=model)
-        except RouterError as e:
-            typer.echo(str(e), err=True)
-            raise typer.Exit(2) from e
-        pricing = Pricing(settings.llm_input_usd_per_1k, settings.llm_output_usd_per_1k)
-        bills = BillingLedger(ledger_csv or Path(settings.billing_ledger), pricing)
-        budget = Budget(
-            bills, run_id, settings.max_budget_usd, config.model, pricing
-        )
-        con = connect(str(db))
-        try:
-            budget.start_candidate(find_candidate(con, package) or 0)
-        finally:
-            con.close()
-        from codekiln.pipeline import checkout_for_package
-
-        workspace = checkout_for_package(package, workdir)
-        if workspace is None:
-            typer.echo("warn: no checkout of the repo; the model must write a raw diff (rarely applies)", err=True)
-        writer = adv.LLMAdversarialWriter(config, post=budget.meter_post(http_post), workspace=workspace)
-        try:
-            budget.guard()
-            mutants, rejected = adv.propose_mutants(
-                (package / "instruction.md").read_text(encoding="utf-8"),
-                (package / "solution" / "reference.diff").read_text(encoding="utf-8"),
-                writer, n=adversarial,
-            )
-        except BudgetExceeded as e:
-            typer.echo(f"stopped: BUDGET_EXCEEDED: {e}", err=True)
-            raise typer.Exit(1) from e
-        except (adv.AdversarialError, RouterError, OSError) as e:  # RouterError: provider down
-            typer.echo(f"adversarial proposal failed: {e}", err=True)
-            raise typer.Exit(2) from e
-        adv.report_rejected(rejected, work / package.name / "adversarial_rejected.json")
-        extra = tuple(mutants)
-        for reason in rejected:
-            typer.echo(f"  skipped mutant: {reason}", err=True)
-
+    extra: tuple[Mutant, ...] = (
+        _propose_extra_mutants(settings, package, work, workdir, adversarial, run_id, ledger_csv, model, base_url)
+        if adversarial else ()
+    )
     try:
         d = probe_package(
-            package,
-            work,
+            package, work,
             threshold=settings.mutant_kill_threshold if threshold is None else threshold,
-            extra_mutants=extra,
-            concurrency=concurrency,
+            extra_mutants=extra, concurrency=concurrency,
         )
     except (OSError, ValueError) as e:
         typer.echo(f"probe failed: {e}", err=True)
@@ -972,6 +1001,47 @@ def probe(
         raise typer.Exit(1)
 
 
+def _propose_extra_cheats(
+    settings: Settings,
+    package: Path,
+    extra: int,
+    run_id: int | None,
+    ledger_csv: Path | None,
+    model: str | None,
+    base_url: str | None,
+) -> tuple[Any, ...]:
+    from codekiln.billing.ledger import BudgetExceeded
+    from codekiln.synthesis.llm_router import RouterError, http_post
+    from codekiln.validation.red_team import LLMCheatWriter, RedTeamError, propose_cheats
+    from codekiln.validation.verify import find_candidate
+
+    if run_id is None:
+        typer.echo("--run-id is required when --extra is used (for metering)", err=True)
+        raise typer.Exit(2)
+    db = Path(settings.db_path)
+    if not db.exists():
+        typer.echo(f"No ledger at {db}. Run `codekiln run <repo>` first.", err=True)
+        raise typer.Exit(2)
+    config, _, budget = _metered_setup(settings, run_id, model=model, base_url=base_url, ledger_csv=ledger_csv)
+    with closing(connect(str(db))) as con:
+        budget.start_candidate(find_candidate(con, package) or 0)
+    writer = LLMCheatWriter(config, post=budget.meter_post(http_post))
+    try:
+        budget.guard()
+        extra_attacks, rejected = propose_cheats(
+            (package / "instruction.md").read_text(encoding="utf-8"), writer, n=extra
+        )
+    except BudgetExceeded as e:
+        typer.echo(f"stopped: BUDGET_EXCEEDED: {e}", err=True)
+        raise typer.Exit(1) from e
+    except (RedTeamError, RouterError, OSError) as e:
+        typer.echo(f"red-team proposal failed: {e}", err=True)
+        raise typer.Exit(2) from e
+    for reason in rejected:
+        typer.echo(f"  skipped cheat: {reason}", err=True)
+    return extra_attacks
+
+
 @app.command(name="red-team")
 def red_team(
     package: Path,
@@ -985,56 +1055,18 @@ def red_team(
     concurrency: int | None = typer.Option(None, min=1),
 ) -> None:
     """Run red-team cheat attacks on PACKAGE in Harbor; block if any cheat scores."""
-    from codekiln.billing.ledger import BillingLedger, Budget, BudgetExceeded, Pricing
-    from codekiln.synthesis.llm_router import RouterError, http_post
     from codekiln.validation.red_team import (
         Attack,
-        LLMCheatWriter,
         RedTeamError,
-        propose_cheats,
         red_team_package,
         write_red_team_report,
     )
-    from codekiln.validation.verify import find_candidate
 
     settings = Settings()
-    extra_attacks: tuple[Attack, ...] = ()
-    if extra:
-        if run_id is None:
-            typer.echo("--run-id is required when --extra is used (for metering)", err=True)
-            raise typer.Exit(2)
-        db = Path(settings.db_path)
-        if not db.exists():
-            typer.echo(f"No ledger at {db}. Run `codekiln run <repo>` first.", err=True)
-            raise typer.Exit(2)
-        try:
-            config = _model_config(settings, base_url=base_url, model=model)
-        except RouterError as e:
-            typer.echo(str(e), err=True)
-            raise typer.Exit(2) from e
-        pricing = Pricing(settings.llm_input_usd_per_1k, settings.llm_output_usd_per_1k)
-        bills = BillingLedger(ledger_csv or Path(settings.billing_ledger), pricing)
-        budget = Budget(bills, run_id, settings.max_budget_usd, config.model, pricing)
-        con = connect(str(db))
-        try:
-            budget.start_candidate(find_candidate(con, package) or 0)
-        finally:
-            con.close()
-        writer = LLMCheatWriter(config, post=budget.meter_post(http_post))
-        try:
-            budget.guard()
-            extra_attacks, rejected = propose_cheats(
-                (package / "instruction.md").read_text(encoding="utf-8"), writer, n=extra
-            )
-        except BudgetExceeded as e:
-            typer.echo(f"stopped: BUDGET_EXCEEDED: {e}", err=True)
-            raise typer.Exit(1) from e
-        except (RedTeamError, RouterError, OSError) as e:
-            typer.echo(f"red-team proposal failed: {e}", err=True)
-            raise typer.Exit(2) from e
-        for reason in rejected:
-            typer.echo(f"  skipped cheat: {reason}", err=True)
-
+    extra_attacks: tuple[Attack, ...] = (
+        _propose_extra_cheats(settings, package, extra, run_id, ledger_csv, model, base_url)
+        if extra else ()
+    )
     try:
         report_obj = red_team_package(package, work, extra_attacks=extra_attacks, concurrency=concurrency)
     except (RedTeamError, OSError, ValueError) as e:

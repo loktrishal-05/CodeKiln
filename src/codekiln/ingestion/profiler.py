@@ -263,102 +263,77 @@ def _profile_cpp(root: Path, cmake_raw: str) -> RepoProfile:
     )
 
 
-def profile_repo(root: Path) -> RepoProfile:
-    """Statically inspect ROOT and return a validated RepoProfile."""
-    if not root.exists() or not root.is_dir():
-        raise ProfileError(f"repo directory does not exist: {root}")
+def _parse_pyproject(pyproject_raw: str | None) -> dict[str, object]:
+    if pyproject_raw is None:
+        return {}
+    try:
+        parsed = tomllib.loads(pyproject_raw)
+        return parsed if isinstance(parsed, dict) else {}
+    except tomllib.TOMLDecodeError as exc:
+        raise ProfileError(f"invalid pyproject.toml: {exc}") from exc
 
-    pyproject_raw = _safe_read_text(root, "pyproject.toml")
-    pyproject: dict[str, object] = {}
-    if pyproject_raw is not None:
-        try:
-            parsed = tomllib.loads(pyproject_raw)
-            if isinstance(parsed, dict):
-                pyproject = parsed
-        except tomllib.TOMLDecodeError as exc:
-            raise ProfileError(f"invalid pyproject.toml: {exc}") from exc
 
-    setup_py = _safe_read_text(root, "setup.py")
-    setup_cfg = _safe_read_text(root, "setup.cfg")
-    req_files = [
-        r for r in _REQ_CANDIDATES if _SAFE_RELPATH_RE.fullmatch(r) and _safe_read_text(root, r) is not None
+def _python_dep_files(
+    pyproject_raw: str | None,
+    setup_cfg: str | None,
+    setup_py: str | None,
+    has_uv_lock: bool,
+    has_poetry_lock: bool,
+    req_files: list[str],
+) -> tuple[str, ...]:
+    candidates = [
+        ("pyproject.toml", pyproject_raw is not None),
+        ("setup.cfg", setup_cfg is not None),
+        ("setup.py", setup_py is not None),
+        ("uv.lock", has_uv_lock),
+        ("poetry.lock", has_poetry_lock),
     ]
-    has_uv_lock = _safe_read_text(root, "uv.lock") is not None
-    has_poetry_lock = _safe_read_text(root, "poetry.lock") is not None
-    pkg_json_raw = _safe_read_text(root, "package.json")
-    cmake_raw = _safe_read_text(root, "CMakeLists.txt")
+    return tuple([name for name, present in candidates if present] + req_files)
 
-    is_python = bool(
-        pyproject_raw is not None
-        or setup_py is not None
-        or setup_cfg is not None
-        or req_files
-        or _has_files(root, ".py")
-    )
-    if not is_python:
-        if pkg_json_raw is not None:
-            return _profile_node(root, pkg_json_raw)
-        if cmake_raw is not None and _has_files(root, ".cpp", ".cc", ".cxx", ".h", ".hpp"):
-            return _profile_cpp(root, cmake_raw)
-        if cmake_raw is not None:
-            return _profile_cpp(root, cmake_raw)
-        return RepoProfile(
-            stack="unknown",
-            python_version=DEFAULT_PYTHON_VERSION,
-            package_manager="none",
-            test_runner="unknown",
-            test_command=(),
-            install_commands=(),
-            dependency_files=(),
-        )
 
-    dep_files: list[str] = []
-    if pyproject_raw is not None:
-        dep_files.append("pyproject.toml")
-    if setup_cfg is not None:
-        dep_files.append("setup.cfg")
-    if setup_py is not None:
-        dep_files.append("setup.py")
-    if has_uv_lock:
-        dep_files.append("uv.lock")
-    if has_poetry_lock:
-        dep_files.append("poetry.lock")
-    dep_files.extend(req_files)
-
+def _python_package_manager(
+    pyproject: dict[str, object],
+    has_uv_lock: bool,
+    has_poetry_lock: bool,
+    has_manifest: bool,
+) -> PackageManager:
     tool = pyproject.get("tool")
     is_poetry = has_poetry_lock or (isinstance(tool, dict) and "poetry" in tool)
     if has_uv_lock:
-        pkg_mgr: PackageManager = "uv"
-    elif is_poetry:
-        pkg_mgr = "poetry"
-    elif pyproject_raw is not None or setup_py is not None or setup_cfg is not None or req_files:
-        pkg_mgr = "pip"
-    else:
-        pkg_mgr = "none"
+        return "uv"
+    if is_poetry:
+        return "poetry"
+    return "pip" if has_manifest else "none"
 
+
+def _profile_python(
+    root: Path,
+    pyproject_raw: str | None,
+    setup_py: str | None,
+    setup_cfg: str | None,
+    req_files: list[str],
+) -> RepoProfile:
+    pyproject = _parse_pyproject(pyproject_raw)
+    has_uv_lock = _safe_read_text(root, "uv.lock") is not None
+    has_poetry_lock = _safe_read_text(root, "poetry.lock") is not None
+    dep_files = _python_dep_files(pyproject_raw, setup_cfg, setup_py, has_uv_lock, has_poetry_lock, req_files)
+    has_pkg_meta = pyproject_raw is not None or setup_py is not None or setup_cfg is not None
+    pkg_mgr = _python_package_manager(pyproject, has_uv_lock, has_poetry_lock, has_pkg_meta or bool(req_files))
     extras = _detect_extras(pyproject)
-    install_cmds: list[str] = []
-    for req in req_files:
-        install_cmds.append(f"python -m pip install --no-cache-dir -r {req}")
-    if pyproject_raw is not None or setup_py is not None or setup_cfg is not None:
+    install_cmds = [f"python -m pip install --no-cache-dir -r {req}" for req in req_files]
+    if has_pkg_meta:
         target = f".[{','.join(extras)}]" if extras else "."
         install_cmds.append(f'python -m pip install --no-cache-dir "{target}"')
-
-    pytest_ini = _safe_read_text(root, "pytest.ini")
-    conftest = _safe_read_text(root, "conftest.py")
-    req_mentions_pytest = any(
-        "pytest" in (_safe_read_text(root, r) or "").lower() for r in req_files
-    )
+    req_mentions_pytest = any("pytest" in (_safe_read_text(root, r) or "").lower() for r in req_files)
     uses_pytest = (
         _pyproject_mentions_pytest(pyproject)
-        or pytest_ini is not None
-        or conftest is not None
+        or _safe_read_text(root, "pytest.ini") is not None
+        or _safe_read_text(root, "conftest.py") is not None
         or req_mentions_pytest
         or _has_python_tests(root)
     )
     runner: TestRunner = "pytest" if uses_pytest else "unknown"
     test_cmd: tuple[str, ...] = ("pytest", "-q") if runner == "pytest" else ()
-
     return RepoProfile(
         stack="python",
         python_version=_detect_python_version(root, pyproject),
@@ -366,6 +341,33 @@ def profile_repo(root: Path) -> RepoProfile:
         test_runner=runner,
         test_command=test_cmd,
         install_commands=tuple(install_cmds),
-        dependency_files=tuple(dep_files),
+        dependency_files=dep_files,
         extras=extras,
+    )
+
+
+def profile_repo(root: Path) -> RepoProfile:
+    """Statically inspect ROOT and return a validated RepoProfile."""
+    if not root.exists() or not root.is_dir():
+        raise ProfileError(f"repo directory does not exist: {root}")
+    pyproject_raw = _safe_read_text(root, "pyproject.toml")
+    setup_py = _safe_read_text(root, "setup.py")
+    setup_cfg = _safe_read_text(root, "setup.cfg")
+    req_files = [
+        r for r in _REQ_CANDIDATES if _SAFE_RELPATH_RE.fullmatch(r) and _safe_read_text(root, r) is not None
+    ]
+    if any(x is not None for x in (pyproject_raw, setup_py, setup_cfg)) or req_files or _has_files(root, ".py"):
+        return _profile_python(root, pyproject_raw, setup_py, setup_cfg, req_files)
+    if (pkg_json_raw := _safe_read_text(root, "package.json")) is not None:
+        return _profile_node(root, pkg_json_raw)
+    if (cmake_raw := _safe_read_text(root, "CMakeLists.txt")) is not None:
+        return _profile_cpp(root, cmake_raw)
+    return RepoProfile(
+        stack="unknown",
+        python_version=DEFAULT_PYTHON_VERSION,
+        package_manager="none",
+        test_runner="unknown",
+        test_command=(),
+        install_commands=(),
+        dependency_files=(),
     )

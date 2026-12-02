@@ -66,8 +66,7 @@ class FeatureSpec:
         }
 
 
-def validate(spec: FeatureSpec) -> None:
-    """Raise SynthesisError on anything the packager or the RTM audit would reject later."""
+def _validate_tests_and_meta(spec: FeatureSpec) -> None:
     if not _SLUG.fullmatch(spec.task):
         raise SynthesisError(f"task must be kebab-case, got {spec.task!r}")
     if bad := [n for n in spec.feature_tests if not _TEST_FILE.fullmatch(n)]:
@@ -80,15 +79,11 @@ def validate(spec: FeatureSpec) -> None:
         file = node.split("::")[0].removeprefix("tests/")
         if not node.startswith("tests/") or "::" not in node or file not in spec.feature_tests:
             raise SynthesisError(f"fail_to_pass id outside the feature tests: {node!r}")
-
-    ids = [r.id for r in spec.requirements]
-    if not ids:
-        raise SynthesisError("a task needs at least one REQ-n requirement")
-    if dupes := sorted({i for i in ids if ids.count(i) > 1}):
-        raise SynthesisError(f"duplicate requirement ids: {dupes}")
     if spec.difficulty not in ("L1", "L2", "L3"):
         raise SynthesisError(f"difficulty must be L1/L2/L3, got {spec.difficulty!r}")
 
+
+def _validate_diff(spec: FeatureSpec) -> None:
     if not spec.reference_diff.startswith(_DIFF_HEADER):
         raise SynthesisError("reference_diff must be a git diff starting with 'diff --git '")
     if patch_err := _bad_patch(spec.reference_diff):
@@ -97,10 +92,16 @@ def validate(spec: FeatureSpec) -> None:
         raise SynthesisError("reference_diff must add the feature (no added lines found)")
     if deleted := _DELETED_FILE.findall(spec.reference_diff):
         raise SynthesisError(f"feature tasks may not delete files ({len(deleted)} deletions)")
-
     if infra := sorted(p for p in _DIFF_PATH.findall(spec.reference_diff) if _TEST_INFRA.search(p)):
         raise SynthesisError(f"reference_diff touches test infrastructure: {infra}")
 
+
+def _validate_requirements(spec: FeatureSpec) -> None:
+    ids = [r.id for r in spec.requirements]
+    if not ids:
+        raise SynthesisError("a task needs at least one REQ-n requirement")
+    if dupes := sorted({i for i in ids if ids.count(i) > 1}):
+        raise SynthesisError(f"duplicate requirement ids: {dupes}")
     declared = set(REQ_ID.findall(spec.instruction))
     if missing := sorted(set(ids) - declared):
         raise SynthesisError(f"instruction.md does not declare {missing}")
@@ -109,6 +110,13 @@ def validate(spec: FeatureSpec) -> None:
     for r in spec.requirements:
         if not r.statement.strip():
             raise SynthesisError(f"{r.id} has an empty statement")
+
+
+def validate(spec: FeatureSpec) -> None:
+    """Raise SynthesisError on anything the packager or the RTM audit would reject later."""
+    _validate_tests_and_meta(spec)
+    _validate_diff(spec)
+    _validate_requirements(spec)
 
 
 def _bad_patch(diff: str) -> str:

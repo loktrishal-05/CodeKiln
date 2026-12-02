@@ -6,10 +6,13 @@ instead of looping forever. One candidate per transaction so an interrupted run 
 """
 import hashlib
 import json
+import logging
 import shutil
 import sqlite3
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+
+log = logging.getLogger(__name__)
 
 from codekiln.billing.ledger import Budget, BudgetExceeded
 from codekiln.packaging.harbor import PackageError
@@ -48,8 +51,8 @@ def build_plan(plan_json: str, workspace: Path | None) -> Plan:
         plan = replace(plan, workspace=str(workspace))
         try:  # the pack is a hint: a repo it cannot read must not block synthesis
             plan = replace(plan, context=context_pack(workspace, plan.files))
-        except (OSError, ValueError):
-            pass
+        except (OSError, ValueError) as exc:
+            log.debug("context pack skipped for %s: %s", workspace, exc)
     return plan
 
 
