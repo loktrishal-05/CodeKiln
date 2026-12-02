@@ -421,13 +421,20 @@ def build_report(
     if m:
         lede += (" Each one asks for different behaviour." if m["distinct"]
                  else " Some of them overlap; see the matrix.")
+    solve_html = _solves(solves)
+    models_section = (
+        f'<section aria-labelledby="h-models"><h2 id="h-models">How models did</h2>'
+        f"{_models(evals)}</section>"
+        if evals or "No measured solve rates yet" in solve_html
+        else ""
+    )
     body = (
         f'<section aria-labelledby="h-funnel"><h2 id="h-funnel">Where candidates stopped</h2>'
         f"{_funnel(cands)}</section>"
         f'<section aria-labelledby="h-matrix"><h2 id="h-matrix">Do the tasks differ?</h2>'
         f"{_matrix(m)}</section>"
         f'<section aria-labelledby="h-solve"><h2 id="h-solve">Can models solve them?</h2>'
-        f"{_solves(solves)}</section>"
+        f"{solve_html}</section>"
         f'<section aria-labelledby="h-tasks"><h2 id="h-tasks">Shipped tasks</h2>'
         f"{_packages(packages)}</section>"
         f'<section aria-labelledby="h-check"><h2 id="h-check">Is each task valid?</h2>'
@@ -436,8 +443,7 @@ def build_report(
         f"{_trace(packages, cands, picked, bills)}</section>"
         f'<section aria-labelledby="h-dead"><h2 id="h-dead">Rejected candidates</h2>'
         f"{_graveyard(cands)}</section>"
-        f'<section aria-labelledby="h-models"><h2 id="h-models">How models did</h2>'
-        f"{_models(evals)}</section>"
+        f"{models_section}"
     )
     tpl = files("codekiln.templates").joinpath("report.html").read_text(encoding="utf-8")
     return (tpl.replace("{{title}}", f"CodeKiln run {run_id}: {_e(repo)}")

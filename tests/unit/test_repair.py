@@ -99,8 +99,9 @@ def test_evidence_is_capped_so_the_request_stays_under_a_token_limit(tmp_path: P
     (log / "pytest.txt").write_text("=== FAILURES ===\n" + "E   boom\n" * 5000 + "=== PASSES ===\n")
     con.execute("INSERT INTO validation_executions (candidate_id, phase, run_index, exit_code, f2p_passed,"
                 " p2p_passed, ctrf_path) VALUES (1, 'C', 0, 0, 0, 0, ?)", (str(log / "results.json"),))
-    text = evidence(con, 1, tmp_path, "STATE_C: reference patch fails: ['x']")
-    assert len(text) < MAX_EVIDENCE_CHARS + 400
+    huge_reason = "STATE_C: reference patch fails: " + repr(["tests/test_x.py::t"] * 2000)
+    text = evidence(con, 1, tmp_path, huge_reason)
+    assert len(text) < MAX_EVIDENCE_CHARS + 400 and "(truncated)" in text
 
 
 def test_an_import_error_with_no_failures_section_is_still_shown_to_the_writer(tmp_path: Path) -> None:

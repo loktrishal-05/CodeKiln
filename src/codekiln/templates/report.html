@@ -22,7 +22,7 @@
   h1 { font-size: 2.6rem; line-height: 1.1; font-weight: 600; letter-spacing: -0.01em;
        margin: 0 0 0.75rem; max-width: 30ch; }
   .lede { font-size: 1.3rem; margin: 0; max-width: 60ch; }
-  .commit { color: var(--muted); margin: 0.75rem 0 0; }
+  .commit { color: var(--muted); margin: 0.75rem 0 0; overflow-wrap: anywhere; }
   code, pre { font-family: var(--mono); font-size: 0.85em; }
   section { padding: 2rem 0 0.5rem; }
   h2 { font-size: 1.35rem; font-weight: 600; margin: 0 0 1rem; }
@@ -61,7 +61,7 @@
   .models { max-width: 32rem; }
   .models tbody th { font-weight: 500; }
   details summary { cursor: pointer; font-weight: 500; min-height: 44px; display: inline-flex; align-items: center; }
-  details pre { white-space: pre-wrap; max-width: 75ch; background: var(--shelf); padding: 0.75rem;
+  details pre { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; background: var(--shelf); padding: 0.75rem;
                 margin: 0.5rem 0; }
   .path { margin: 0; color: var(--muted); }
 
