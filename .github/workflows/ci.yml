@@ -35,7 +35,11 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: ruff check .
       - run: mypy
-      - run: pytest
+      - run: pytest --cov=codekiln --cov-report=term-missing --cov-fail-under=90
+      - name: Production dependency vulnerability audit
+        run: |
+          pip install pip-audit
+          pip-audit --skip-editable
 
   package:
     # What a `uv tool install git+...` user actually gets: the wheel, in a clean env, with its templates.
@@ -74,7 +78,11 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: ruff check .
       - run: mypy
-      - run: pytest
+      - run: pytest --cov=codekiln --cov-report=term-missing --cov-fail-under=90
+      - name: Production dependency vulnerability audit
+        run: |
+          pip install pip-audit
+          pip-audit --skip-editable
 
   docker-smoke:
     needs: check

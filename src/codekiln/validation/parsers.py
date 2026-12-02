@@ -1,10 +1,12 @@
 """Per-test result parsers. Both return {node_id: status}, status in passed|failed|skipped."""
 import json
-import xml.etree.ElementTree as ET  # ponytail: stdlib XML is not hardened; swap for defusedxml if reports come from untrusted code
+import re
+import xml.etree.ElementTree as ET
 
 TestResults = dict[str, str]
 
 _CTRF = {"passed": "passed", "failed": "failed", "skipped": "skipped", "pending": "skipped"}
+_UNSAFE_XML = re.compile(r"<!(?:DOCTYPE|ENTITY)\b", re.IGNORECASE)
 
 
 def parse_ctrf(text: str) -> TestResults:
@@ -17,6 +19,9 @@ def parse_ctrf(text: str) -> TestResults:
 
 
 def parse_junit(text: str) -> TestResults:
+    """Parse JUnit XML after rejecting DOCTYPE/ENTITY declarations (XXE / billion-laughs defense)."""
+    if _UNSAFE_XML.search(text):
+        raise ValueError("XML DOCTYPE/ENTITY declarations are rejected for security")
     out: TestResults = {}
     for case in ET.fromstring(text).iter("testcase"):
         cls, name = case.get("classname"), case.get("name", "")

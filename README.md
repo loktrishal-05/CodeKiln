@@ -37,13 +37,14 @@ A real run on `pallets/click` **8.5.1** with a free-tier model (`gpt-oss-120b` o
 
 Each package scores `nop` **0.0** and `oracle` **1.0** under the real Harbor commands, with click's own 2,434 tests staying green. The three rejected candidates are kept with their exact reasons.
 
-| Package | Category | Repairs | Mutants killed |
-|---|---|:-:|:-:|
-| `click-completion-enabled` | core logic | 0 | 100% |
-| `click-parse-bool` | core logic | 2 | 100% |
-| `click-parse-json-param` | core logic | 2 | 100% |
-| `click-prompt-int-range` | API / CLI | 0 | 80% |
-| `click-result-contains` | API / testing | 0 | 100% |
+| Package | Category | Repairs | Mutants killed | `gpt-oss-120b` | `qwen3.8-27b` | `gpt-oss-20b` |
+|---|---|:-:|:-:|:-:|:-:|:-:|
+| `click-completion-enabled` | core logic | 0 | 100% | 2/3 | 1/3 | 0/3 |
+| `click-parse-bool` | core logic | 2 | 100% | 3/3 | 3/3 | 0/3 |
+| `click-parse-json-param` | core logic | 2 | 100% | 0/3 | 0/3 | 0/3 |
+| `click-prompt-int-range` | API / CLI | 0 | 80% | 3/3 | 0/3 | 0/3 |
+| `click-result-contains` | API / testing | 0 | 100% | 0/3 | 0/3 | 0/3 |
+| **Solve total** *(one-shot lower bound)* | | | | **8/15 (53.3%)** | **4/15 (26.7%)** | **0/15 (0.0%)** |
 
 <p align="center">
   <img src="docs/assets/dashboard.png" alt="Dashboard: funnel of where candidates stopped, and the cross-task variation matrix" width="640"><br>
@@ -283,10 +284,29 @@ flowchart TB
 ## Limitations
 
 - All five packages are difficulty **L2**; the planned L1 and L3 candidates did not survive the gates.
-- One repository so far; the planner and mutation operators are Python-specific.
-- Real-model solve rates: `codekiln solve` measures them with the key kept on the host and the dashboard shows them (section *Can models solve them?*); the first measured results are still pending (#99). Not yet measured either: the ideator's yield against the single writer.
+- One repository so far (`pallets/click` 8.5.1 in `samples/`); experimental `zod` and `jsoncpp` adapters exist under `src/codekiln/packaging/adapters.py`.
+- Solve rates above (`samples/solve/`) are measured with the host-side one-shot `codekiln solve` lower bound (`8/15`, `4/15`, `0/15`); full multi-turn in-container agent runs (`codekiln eval`) require passing provider keys into containers. Not yet measured: the ideator's yield against the single writer.
 - A full model-driven `scripts/demo_run.sh` inside the Docker image needs an LLM key and has not been repeated. Verified there: `--dry-run`, and Harbor `nop` 0.0 / `oracle` 1.0 on a sample.
 - Licensed MIT (see `LICENSE`); the click code inside `samples/` keeps click's BSD-3 license.
+
+## Evaluation & Engineering Principles
+
+| Criterion | Summary & Measured Proof | Reference |
+|---|---|---|
+| **Code Quality** | 72 source files, `ruff` (incl. `C901 <= 15`) = 0 errors, `mypy --strict` = 0 errors, single-source config & state machine, structured error logging | [`CODE_QUALITY.md`](CODE_QUALITY.md), [`docs/DECISIONS.md`](docs/DECISIONS.md) |
+| **Security** | 5 trust boundaries, strict CSP (`default-src 'self'`), CSRF `Origin` checks, 16 KB body limit, rate limiting, XXE-hardened XML parser, `pip-audit` = 0, CodeQL | [`SECURITY.md`](SECURITY.md) |
+| **Testing** | 477 tests passing across 60 files, **90.68%** coverage (`>= 90%` CI gate), cross-OS CI + Docker smoke + live Harbor/verifier evidence | [`TESTING.md`](TESTING.md) |
+| **Efficiency** | Deterministic AST planning before LLM calls, shared `codekiln/verifier:env-*` image cache, `sandbox_concurrency=1` cap, SQLite WAL + indexes, `$0` Pages | [`EFFICIENCY.md`](EFFICIENCY.md), [`docs/DEPLOY.md`](docs/DEPLOY.md) |
+| **Accessibility** | WCAG 2.2 AA semantic landmarks, skip links, form labels, live regions (no `alert()`), `44px` targets, `3px` `:focus-visible`, `prefers-reduced-motion` | [`ACCESSIBILITY.md`](ACCESSIBILITY.md) |
+| **Problem Alignment** | One reusable pipeline on pinned `click 8.5.1`, Harbor `nop=0.0`/`oracle=1.0`, `5×5` diagonal matrix, 20/20 red-team blocks, 3-model solve spread | [`PROBLEM_ALIGNMENT.md`](PROBLEM_ALIGNMENT.md) |
+
+| Principle | Where It Lives |
+|---|---|
+| **Single source of truth** | `src/codekiln/config.py`, `src/codekiln/states.py`, `src/codekiln/synthesis/models.py` |
+| **Dependency inversion (ports & adapters)** | `src/codekiln/validation/gate_runner.py`, `src/codekiln/packaging/adapters.py`, `src/codekiln/validation/cloud_fleet.py` |
+| **Typed boundary validation ("parse, don't validate")** | `src/codekiln/ingestion/profiler.py`, `src/codekiln/synthesis/models.py`, `src/codekiln/portal.py` |
+| **Fail-safe host isolation** | `src/codekiln/synthesis/llm_router.py`, `src/codekiln/validation/verifier_sandbox.py`, `src/codekiln/worker.py` |
+| **Execution decides, never LLM self-report** | `src/codekiln/validation/three_state_gate.py`, `src/codekiln/validation/mutation_probe.py`, `src/codekiln/factory.py` |
 
 ## Team and documentation
 
@@ -297,7 +317,7 @@ flowchart TB
 | [Harshavardhan K](https://github.com/Harsha-code-per) | Reports, dashboard, submission assets |
 | [Cholan Abhaynadh Kinnera](https://github.com/Cholan-kinnera) | Sandbox, Harbor runner, packaging, CI, red team, isolated verifier |
 
-**Docs:** [Operator guide](docs/USAGE.md) &middot; [Technical notes](docs/TECHNICAL.md) (design, measurements, manual-fix log) &middot; [SPEC](docs/SPEC.md) &middot; [ROADMAP](docs/ROADMAP.md) &middot; [CONTRIBUTING](CONTRIBUTING.md) &middot; [Samples](samples/README.md) &middot; [Releasing](docs/RELEASING.md)
+**Docs:** [Operator guide](docs/USAGE.md) &middot; [Deploy ($0)](docs/DEPLOY.md) &middot; [Technical notes](docs/TECHNICAL.md) &middot; [ADRs](docs/DECISIONS.md) &middot; [SPEC](docs/SPEC.md) &middot; [ROADMAP](docs/ROADMAP.md) &middot; [CONTRIBUTING](CONTRIBUTING.md) &middot; [Samples](samples/README.md) &middot; [Releasing](docs/RELEASING.md)
 
 ## For contributors
 

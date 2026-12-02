@@ -5,6 +5,7 @@ router only proposes a spec; `validate`, the RTM audit and the execution gate de
 is admissible, so a confident-sounding model cannot mark its own work correct.
 """
 import json
+import logging
 import re
 import time
 import urllib.error
@@ -13,6 +14,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
+
+log = logging.getLogger(__name__)
 
 from codekiln.planner.models import Plan
 from codekiln.states import MAX_REPAIR_RETRIES
@@ -220,8 +223,8 @@ def _retry_after(e: urllib.error.HTTPError, message: str) -> float:
     """Seconds to wait: the Retry-After header, else the message's 'try again in 1m3.5s', else 20."""
     try:
         return float(e.headers.get("Retry-After", ""))
-    except (TypeError, ValueError):
-        pass
+    except (TypeError, ValueError) as exc:
+        log.debug("non-numeric Retry-After header %r: %s", e.headers.get("Retry-After"), exc)
     m = _WAIT.search(message)
     if m and (m.group(1) or m.group(2)):
         return int(m.group(1) or 0) * 60 + float(m.group(2) or 0) + 0.5

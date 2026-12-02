@@ -17,7 +17,7 @@ mcp = ["mcp>=1.2,<2"]
 portal = ["fastapi>=0.110", "uvicorn>=0.29"]
 s3 = ["boto3>=1.34"]
 sso = ["pyjwt[crypto]>=2.8", "httpx>=0.27"]
-dev = ["pytest>=8", "ruff>=0.5", "mypy>=1.10", "mcp>=1.2,<2", "fastapi>=0.110", "uvicorn>=0.29", "httpx>=0.27", "boto3>=1.34", "pyjwt[crypto]>=2.8"]
+dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.5", "mypy>=1.10", "mcp>=1.2,<2", "fastapi>=0.110", "uvicorn>=0.29", "httpx>=0.27", "boto3>=1.34", "pyjwt[crypto]>=2.8"]
 
 [project.scripts]
 codekiln = "codekiln.cli:app"
@@ -33,6 +33,12 @@ packages = ["src/codekiln"]
 line-length = 100
 extend-exclude = ["samples"]  # sealed task packages: data, not our code (a manifest guards them)
 src = ["src", "tests"]
+
+[tool.ruff.lint]
+extend-select = ["C901"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 15
 
 [tool.ruff.lint.flake8-bugbear]
 extend-immutable-calls = ["fastapi.Depends"]  # FastAPI's dependency-injection idiom

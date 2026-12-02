@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from codekiln.validation.parsers import parse_ctrf, parse_junit
 
 
@@ -26,3 +28,9 @@ def test_junit_statuses():
         "tests.test_a::ok": "passed", "tests.test_a::bad": "failed",
         "tests.test_a::crash": "failed", "tests.test_a::skip": "skipped",
     }
+
+
+def test_junit_rejects_doctype_and_entity_declarations():
+    xxe = '<!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><testsuites/>'
+    with pytest.raises(ValueError, match="DOCTYPE/ENTITY"):
+        parse_junit(xxe)

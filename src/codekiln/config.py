@@ -1,5 +1,22 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# Central HTTP status & portal security limits (single source of truth across API, portal & tests).
+HTTP_BAD_REQUEST = 400
+HTTP_UNAUTHORIZED = 401
+HTTP_FORBIDDEN = 403
+HTTP_NOT_FOUND = 404
+HTTP_CONFLICT = 409
+HTTP_PAYLOAD_TOO_LARGE = 413
+HTTP_UNPROCESSABLE = 422
+HTTP_TOO_MANY_REQUESTS = 429
+HTTP_SERVICE_UNAVAILABLE = 503
+
+PORTAL_MAX_BODY_BYTES = 16_384
+PORTAL_RATE_LIMIT_WINDOW_S = 60
+PORTAL_RATE_LIMIT_MAX_REQUESTS = 60
+PORTAL_LOGIN_RATE_LIMIT = 15
+PORTAL_FETCH_TIMEOUT_MS = 15_000
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="CODEKILN_", env_file=".env", extra="ignore")

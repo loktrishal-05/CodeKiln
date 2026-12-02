@@ -3,6 +3,7 @@
 Candidates stop at DIVERSITY_OK. Synthesis, the sandbox gates and packaging are not built yet,
 and PROFILED/ENV_READY are skipped until the profiler lands.
 """
+import logging
 import shutil
 import sqlite3
 import tomllib
@@ -10,6 +11,8 @@ import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+
+log = logging.getLogger(__name__)
 
 from codekiln.db import idempotency_key
 from codekiln.ingestion.repo_loader import IngestionError, load_repo
@@ -51,7 +54,8 @@ def checkout_for_package(package: Path, workdir: Path) -> Path | None:
         return dest
     try:
         load_repo(url, dest, commit)
-    except (IngestionError, OSError):
+    except (IngestionError, OSError) as exc:
+        log.warning("checkout failed for package %s: %s", package.name, exc)
         return None
     return dest
 
