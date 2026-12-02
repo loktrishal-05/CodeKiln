@@ -1,0 +1,132 @@
+[
+  {
+    "package": "click-completion-enabled",
+    "model": "qwen/qwen3.8-27b",
+    "attempts": 3,
+    "passed": 1,
+    "solve_rate": 0.333,
+    "mean_reward": 0.833,
+    "outcomes": [
+      {
+        "outcome": "passed",
+        "reward": 1.0,
+        "detail": ""
+      },
+      {
+        "outcome": "failed",
+        "reward": 0.75,
+        "detail": ""
+      },
+      {
+        "outcome": "failed",
+        "reward": 0.75,
+        "detail": ""
+      }
+    ],
+    "method": "host-side one-shot (file pick + edits), graded by the hardened verifier; a lower bound"
+  },
+  {
+    "package": "click-parse-bool",
+    "model": "qwen/qwen3.8-27b",
+    "attempts": 3,
+    "passed": 3,
+    "solve_rate": 1.0,
+    "mean_reward": 1.0,
+    "outcomes": [
+      {
+        "outcome": "passed",
+        "reward": 1.0,
+        "detail": ""
+      },
+      {
+        "outcome": "passed",
+        "reward": 1.0,
+        "detail": ""
+      },
+      {
+        "outcome": "passed",
+        "reward": 1.0,
+        "detail": ""
+      }
+    ],
+    "method": "host-side one-shot (file pick + edits), graded by the hardened verifier; a lower bound"
+  },
+  {
+    "package": "click-parse-json-param",
+    "model": "qwen/qwen3.8-27b",
+    "attempts": 3,
+    "passed": 0,
+    "solve_rate": 0.0,
+    "mean_reward": 0.111,
+    "outcomes": [
+      {
+        "outcome": "failed",
+        "reward": 0.3333333333333333,
+        "detail": ""
+      },
+      {
+        "outcome": "failed",
+        "reward": 0.0,
+        "detail": ""
+      },
+      {
+        "outcome": "failed",
+        "reward": 0.0,
+        "detail": ""
+      }
+    ],
+    "method": "host-side one-shot (file pick + edits), graded by the hardened verifier; a lower bound"
+  },
+  {
+    "package": "click-prompt-int-range",
+    "model": "qwen/qwen3.8-27b",
+    "attempts": 3,
+    "passed": 0,
+    "solve_rate": 0.0,
+    "mean_reward": 0.111,
+    "outcomes": [
+      {
+        "outcome": "failed",
+        "reward": 0.3333333333333333,
+        "detail": ""
+      },
+      {
+        "outcome": "no_patch",
+        "reward": 0.0,
+        "detail": "no applicable edits: completion contains no JSON object"
+      },
+      {
+        "outcome": "no_patch",
+        "reward": 0.0,
+        "detail": "no applicable edits: completion contains no JSON object"
+      }
+    ],
+    "method": "host-side one-shot (file pick + edits), graded by the hardened verifier; a lower bound"
+  },
+  {
+    "package": "click-result-contains",
+    "model": "qwen/qwen3.8-27b",
+    "attempts": 3,
+    "passed": 0,
+    "solve_rate": 0.0,
+    "mean_reward": 0.286,
+    "outcomes": [
+      {
+        "outcome": "failed",
+        "reward": 0.42857142857142855,
+        "detail": ""
+      },
+      {
+        "outcome": "no_patch",
+        "reward": 0.0,
+        "detail": "no applicable edits: edit 0: no top-level def/class named 'class Result' in src/click/testing.py; available: BytesIOCopy, CliRunner, EchoingStdin, Result, StreamMixer, _FDCapture, _NamedTextIOWrapper, _pause_echo, make_input_stream"
+      },
+      {
+        "outcome": "failed",
+        "reward": 0.42857142857142855,
+        "detail": ""
+      }
+    ],
+    "method": "host-side one-shot (file pick + edits), graded by the hardened verifier; a lower bound"
+  }
+]

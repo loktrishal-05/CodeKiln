@@ -1,0 +1,132 @@
+[
+  {
+    "package": "click-completion-enabled",
+    "model": "openai/gpt-oss-120b",
+    "attempts": 3,
+    "passed": 2,
+    "solve_rate": 0.667,
+    "mean_reward": 0.917,
+    "outcomes": [
+      {
+        "outcome": "passed",
+        "reward": 1.0,
+        "detail": ""
+      },
+      {
+        "outcome": "failed",
+        "reward": 0.75,
+        "detail": ""
+      },
+      {
+        "outcome": "passed",
+        "reward": 1.0,
+        "detail": ""
+      }
+    ],
+    "method": "host-side one-shot (file pick + edits), graded by the hardened verifier; a lower bound"
+  },
+  {
+    "package": "click-parse-bool",
+    "model": "openai/gpt-oss-120b",
+    "attempts": 3,
+    "passed": 3,
+    "solve_rate": 1.0,
+    "mean_reward": 1.0,
+    "outcomes": [
+      {
+        "outcome": "passed",
+        "reward": 1.0,
+        "detail": ""
+      },
+      {
+        "outcome": "passed",
+        "reward": 1.0,
+        "detail": ""
+      },
+      {
+        "outcome": "passed",
+        "reward": 1.0,
+        "detail": ""
+      }
+    ],
+    "method": "host-side one-shot (file pick + edits), graded by the hardened verifier; a lower bound"
+  },
+  {
+    "package": "click-parse-json-param",
+    "model": "openai/gpt-oss-120b",
+    "attempts": 3,
+    "passed": 0,
+    "solve_rate": 0.0,
+    "mean_reward": 0.0,
+    "outcomes": [
+      {
+        "outcome": "failed",
+        "reward": 0.0,
+        "detail": ""
+      },
+      {
+        "outcome": "failed",
+        "reward": 0.0,
+        "detail": ""
+      },
+      {
+        "outcome": "failed",
+        "reward": 0.0,
+        "detail": ""
+      }
+    ],
+    "method": "host-side one-shot (file pick + edits), graded by the hardened verifier; a lower bound"
+  },
+  {
+    "package": "click-prompt-int-range",
+    "model": "openai/gpt-oss-120b",
+    "attempts": 3,
+    "passed": 3,
+    "solve_rate": 1.0,
+    "mean_reward": 1.0,
+    "outcomes": [
+      {
+        "outcome": "passed",
+        "reward": 1.0,
+        "detail": ""
+      },
+      {
+        "outcome": "passed",
+        "reward": 1.0,
+        "detail": ""
+      },
+      {
+        "outcome": "passed",
+        "reward": 1.0,
+        "detail": ""
+      }
+    ],
+    "method": "host-side one-shot (file pick + edits), graded by the hardened verifier; a lower bound"
+  },
+  {
+    "package": "click-result-contains",
+    "model": "openai/gpt-oss-120b",
+    "attempts": 3,
+    "passed": 0,
+    "solve_rate": 0.0,
+    "mean_reward": 0.0,
+    "outcomes": [
+      {
+        "outcome": "no_patch",
+        "reward": 0.0,
+        "detail": "no applicable edits: edit 1: no top-level def/class named 'class Result' in src/click/testing.py; available: BytesIOCopy, CliRunner, EchoingStdin, Result, StreamMixer, _FDCapture, _NamedTextIOWrapper, _pause_echo, make_input_stream"
+      },
+      {
+        "outcome": "no_patch",
+        "reward": 0.0,
+        "detail": "no applicable edits: edit 2: no top-level def/class named 'class Result' in src/click/testing.py; available: BytesIOCopy, CliRunner, EchoingStdin, Result, StreamMixer, _FDCapture, _NamedTextIOWrapper, _pause_echo, make_input_stream"
+      },
+      {
+        "outcome": "no_patch",
+        "reward": 0.0,
+        "detail": "no applicable edits: edit 0: no top-level def/class named 'class Result' in src/click/testing.py; available: BytesIOCopy, CliRunner, EchoingStdin, Result, StreamMixer, _FDCapture, _NamedTextIOWrapper, _pause_echo, make_input_stream"
+      }
+    ],
+    "method": "host-side one-shot (file pick + edits), graded by the hardened verifier; a lower bound"
+  }
+]
