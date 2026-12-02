@@ -7,6 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/loktrishal-05/CodeKiln/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/loktrishal-05/CodeKiln/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-2F9E44"></a>
   <img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white">
   <img alt="Harbor 0.25" src="https://img.shields.io/badge/harbor-0.25.x-0B7285">
   <img alt="Docker sandbox" src="https://img.shields.io/badge/sandbox-docker-2496ED?logo=docker&logoColor=white">
@@ -16,7 +17,7 @@
 
 <p align="center">
   <a href="#results">Results</a> &middot; <a href="#system-design">System design</a> &middot; <a href="#architecture">Architecture</a> &middot; <a href="#system-flow">System flow</a> &middot;
-  <a href="#security-model">Security</a> &middot; <a href="#get-started">Get started</a> &middot; <a href="docs/TECHNICAL.md">Technical notes</a>
+  <a href="#security-model">Security</a> &middot; <a href="#get-started">Get started</a> &middot; <a href="docs/TECHNICAL.md">Technical notes</a> &middot; <a href="#license">License</a>
 </p>
 
 ---
@@ -110,9 +111,6 @@ flowchart TB
 
 The component view, down to the files: five clusters (intake and planning, task synthesis, trust and validation, packaging and evaluation, state and accounting) around the Harbor execution plane.
 
-<details>
-<summary><b>Show the component diagram</b></summary>
-
 ```mermaid
 flowchart LR
   OP(("Factory<br/>operator"))
@@ -200,8 +198,6 @@ flowchart LR
   STM -->|"persisted in"| DB
 ```
 
-</details>
-
 ## System flow
 
 One candidate, end to end. Its ledger status, not a model, picks each next stage, so a run can stop and resume anywhere. The package runs through **seven Harbor trials**: one original run (**A**) to record the regression set, three without the solution (**B**, the new tests must fail) and three with it (**C**, everything must pass); then wrong solutions and cheating agents that the tests must catch. A failed gate sends its real evidence back to the writer, at most twice, before the candidate is rejected with the exact reason.
@@ -286,7 +282,11 @@ flowchart TB
 - One repository so far; the planner and mutation operators are Python-specific.
 - Real-model solve rates: `codekiln solve` measures them with the key kept on the host and the dashboard shows them (section *Can models solve them?*); the first measured results are still pending (#99). Not yet measured either: the ideator's yield against the single writer.
 - A full model-driven `scripts/demo_run.sh` inside the Docker image needs an LLM key and has not been repeated. Verified there: `--dry-run`, and Harbor `nop` 0.0 / `oracle` 1.0 on a sample.
-- Licensed MIT (see `LICENSE`); the click code inside `samples/` keeps click's BSD-3 license.
+- Licensed MIT (see [License](#license)).
+
+## License
+
+CodeKiln is released under the [MIT License](LICENSE): free to use, copy, modify and distribute, including commercially, as long as the copyright notice is kept. The click code inside `samples/` keeps click's own BSD-3 license.
 
 ## Team and documentation
 
