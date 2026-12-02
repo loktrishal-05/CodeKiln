@@ -45,8 +45,14 @@ def _remap(calibration: Path | None) -> dict[str, str] | None:
 def _model_config(
     settings: Settings, base_url: str | None = None, model: str | None = None, max_tokens: int | None = None
 ) -> "ModelConfig":
-    from codekiln.synthesis.llm_router import ModelConfig
+    from codekiln.privacy import PrivacyError, check_egress
+    from codekiln.synthesis.llm_router import ModelConfig, RouterError
 
+    if settings.private:  # one gate for every command that quotes repo text into a prompt
+        try:
+            check_egress(base_url or settings.llm_base_url, settings.allow_egress.split(","))
+        except PrivacyError as e:
+            raise RouterError(str(e)) from e
     return ModelConfig(
         base_url=base_url or settings.llm_base_url,
         api_key=settings.llm_api_key,
