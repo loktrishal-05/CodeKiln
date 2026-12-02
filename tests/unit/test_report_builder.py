@@ -185,3 +185,18 @@ def test_solve_grid_shows_measured_rates_and_lower_bound(tmp_path: Path) -> None
     assert "3/6 (50%)" in sec  # model-a overall
     assert "lower bound" in sec and "n/a" in sec  # model-b never ran p2
     assert "<b>model-b</b>" not in sec and "&lt;b&gt;model-b" in sec  # escaped
+
+
+def test_solve_grid_suppresses_empty_evals_section_and_wraps_long_tokens(tmp_path: Path) -> None:
+    solves = tmp_path / "solve"
+    solves.mkdir()
+    (solves / "solve_a.json").write_text(_solve_report("model-a", [("p1", 2, 3)]), encoding="utf-8")
+    con = connect(str(tmp_path / "empty_eval.sqlite"))
+    con.execute("INSERT INTO repositories (url, base_commit) VALUES (?, ?)",
+                ("https://github.com/pallets/click", COMMIT))
+    con.execute("INSERT INTO factory_runs (repo_id, mode, slots) VALUES (1, 'dual', 1)")
+    con.execute("INSERT INTO task_candidates (run_id, idempotency_key, category, difficulty, status)"
+                " VALUES (1, 'k0', 'core_logic', 'L2', 'PACKAGED')")
+    html = build_report(con, 1, None, None, solves=solves)
+    assert 'id="h-models"' not in html
+    assert "overflow-wrap: anywhere" in html

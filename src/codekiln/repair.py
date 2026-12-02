@@ -23,14 +23,16 @@ from codekiln.synthesis.runner import build_plan, spec_hash
 from codekiln.validation.blind_reader import lint_instruction
 
 MAX_REPAIRS = 2  # a repair fixes what the last run showed; the next run can show a new problem (real runs did)
-MAX_EVIDENCE_CHARS = 2500  # the request must stay under a provider's per-request token cap
+MAX_EVIDENCE_CHARS = 1800  # the request must stay under a provider's per-request token cap
+MAX_REASON_CHARS = 300  # massive State-C node lists must not bypass MAX_EVIDENCE_CHARS
 
 _FAILURES = re.compile(r"=+ FAILURES =+\n(.*?)(?=\n=+ (?:PASSES|short test summary)|\Z)", re.DOTALL)
 
 
 def evidence(con: sqlite3.Connection, cid: int, package: Path, reason: str) -> str:
     """What the gates actually saw, for the writer: the reason plus pytest's failure text or the survivors."""
-    parts = [f"Gate verdict: {reason}"]
+    verdict = reason if len(reason) <= MAX_REASON_CHARS else reason[:MAX_REASON_CHARS] + "... (truncated)"
+    parts = [f"Gate verdict: {verdict}"]
     row = con.execute(
         "SELECT ctrf_path FROM validation_executions WHERE candidate_id = ? AND phase = 'C'"
         " AND ctrf_path != '' ORDER BY id DESC LIMIT 1", (cid,),

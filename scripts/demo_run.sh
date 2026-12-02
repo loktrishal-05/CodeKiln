@@ -27,6 +27,7 @@ Options:
   --runs N                3-state gate repeat count (default: 3)
   --max-budget-usd USD    Hard LLM budget breaker in USD (default: 5.00)
   --model NAME            Model name recorded on receipts (default: CODEKILN_LLM_MODEL or gpt-4o-mini)
+                          Set CODEKILN_LLM_API_KEY and CODEKILN_LLM_BASE_URL in .env or shell for Groq/OpenAI/Gemini
   --out DIR               Output directory for run artifacts (default: runs/demo)
   --dry-run               Run ingestion + planning + diversity only (no LLM key or Docker needed)
   -h, --help              Show this help message
