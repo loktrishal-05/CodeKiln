@@ -1,4 +1,5 @@
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -142,4 +143,4 @@ def test_polish_refuses_a_remote_model_host_without_allow_egress(tmp_path: Path,
     monkeypatch.setenv("CODEKILN_LLM_BASE_URL", "https://llm.example.com/v1")
     monkeypatch.setenv("CODEKILN_LLM_MODEL", "m")
     res = CliRunner().invoke(app, ["from-commit", str(root), sha, "--out", str(tmp_path / "s"), "--polish"])
-    assert res.exit_code == 2 and "llm.example.com" in res.output
+    assert res.exit_code == 2 and re.search(r"llm\.example\.com", res.output)
