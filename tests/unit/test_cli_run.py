@@ -1,5 +1,6 @@
 import sqlite3
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -62,3 +63,17 @@ def test_run_records_candidates_and_is_idempotent(
 def test_run_bad_source_exits_1(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     res = invoke(tmp_path / "nope", tmp_path, monkeypatch)
     assert res.exit_code == 1 and "ingestion failed" in res.output
+
+
+# pytest swaps warning filters per test, so check the CLI's filter in a fresh interpreter.
+WARN_CHECK = """
+import ast, warnings
+import codekiln.cli
+with warnings.catch_warnings(record=True) as seen:
+    ast.parse('x = "\\\\ "')  # model-written code with an invalid escape
+assert not seen, seen
+"""
+
+
+def test_parsing_model_written_code_does_not_print_syntax_warnings() -> None:
+    subprocess.run([sys.executable, "-c", WARN_CHECK], check=True)

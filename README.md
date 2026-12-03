@@ -298,7 +298,7 @@ CodeKiln is released under the [MIT License](LICENSE): free to use, copy, modify
 |---|---|---|
 | **Code Quality** | 73 source files, `ruff` (incl. `C901 <= 15`) = 0 errors, `mypy --strict` = 0 errors, single-source config & state machine, structured error logging | [`CODE_QUALITY.md`](CODE_QUALITY.md), [`docs/DECISIONS.md`](docs/DECISIONS.md) |
 | **Security** | 5 trust boundaries, strict CSP (`default-src 'self'`), CSRF `Origin` checks, 16 KB body limit, rate limiting, XXE-hardened XML parser, `pip-audit` = 0, CodeQL | [`SECURITY.md`](SECURITY.md) |
-| **Testing** | 490 tests passing across 58 files, **90.70%** coverage (`>= 90%` CI gate), cross-OS CI + Docker smoke + live Harbor/verifier evidence | [`TESTING.md`](TESTING.md) |
+| **Testing** | 491 tests passing across 58 files, **90.70%** coverage (`>= 90%` CI gate), cross-OS CI + Docker smoke + live Harbor/verifier evidence | [`TESTING.md`](TESTING.md) |
 | **Efficiency** | Deterministic AST planning before LLM calls, shared `codekiln/verifier:env-*` image cache, `sandbox_concurrency=1` cap, SQLite WAL + indexes, `$0` Pages | [`EFFICIENCY.md`](EFFICIENCY.md), [`docs/DEPLOY.md`](docs/DEPLOY.md) |
 | **Accessibility** | WCAG 2.2 AA semantic landmarks, skip links, form labels, live regions (no `alert()`), `44px` targets, `3px` `:focus-visible`, `prefers-reduced-motion` | [`ACCESSIBILITY.md`](ACCESSIBILITY.md) |
 | **Problem Alignment** | One reusable pipeline on pinned `click 8.5.1`, Harbor `nop=0.0`/`oracle=1.0`, `5×5` diagonal matrix, 20/20 red-team blocks, 3-model solve spread | [`PROBLEM_ALIGNMENT.md`](PROBLEM_ALIGNMENT.md) |
