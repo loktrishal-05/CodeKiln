@@ -4,7 +4,7 @@ CodeKiln combines fast deterministic unit/integration tests with real Harbor 0.2
 
 ## Automated Verification Summary
 
-- **Total tests:** **490 passed** (`tests/unit/` + `tests/integration/`) in ~5–8s without Docker required.
+- **Total tests:** **491 passed** (`tests/unit/` + `tests/integration/`) in ~5–8s without Docker required.
 - **Coverage gate:** **90.70%** line coverage across `5,959` statements (`--cov-fail-under=90` enforced in `.github/workflows/ci.yml`).
 - **Cross-OS CI:** `.github/workflows/ci.yml` tests Ubuntu, macOS, and Windows, verifies wheel packaging in a clean venv, checks `scripts/demo_run.sh`, guards against files > 1 MB or tracked secrets, and smoke-builds the factory `Dockerfile`.
 

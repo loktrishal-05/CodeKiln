@@ -1,4 +1,5 @@
 import json
+import warnings
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
@@ -18,6 +19,10 @@ from codekiln.ingestion.repo_loader import IngestionError
 from codekiln.pipeline import run_pipeline
 from codekiln.states import State
 from codekiln.users import UserError, create_user, list_users, revoke_user
+
+# ast.parse on model-written code (tests, edits) reports e.g. an invalid "\\ " escape as a SyntaxWarning from
+# "<unknown>"; it is the model's style, not ours, and it buried the factory's output. Our own modules still warn.
+warnings.filterwarnings("ignore", category=SyntaxWarning, module="<unknown>")
 
 app = typer.Typer(no_args_is_help=True, help="CodeKiln: repo -> validated feature tasks.")
 portal_user_app = typer.Typer(no_args_is_help=True, help="Manage portal accounts.")
