@@ -419,6 +419,7 @@ _STYLE = (
     "z-index:100}.skip-link:focus{left:1rem;top:1rem}"
     "h1{margin:0 0 .25rem;font-size:2rem;line-height:1.15}"
     ".row{display:flex;flex-wrap:wrap;gap:.75rem;align-items:flex-end;margin:1rem 0}"
+    "header.row{margin:0 auto;justify-content:space-between}"  # .row's margin must not un-centre the header
     ".field{display:flex;flex-direction:column;gap:.25rem;min-width:0;flex:1 1 12rem}"
     ".field-sm{flex:0 1 7rem}"
     "label{font-weight:600;font-size:.95rem}"
