@@ -51,6 +51,7 @@ def revoke_user(con: sqlite3.Connection, name: str) -> bool:
         cur = con.execute(
             "UPDATE portal_users SET revoked_at = CURRENT_TIMESTAMP WHERE name = ? AND revoked_at IS NULL",
             (name,))
+        con.execute("DELETE FROM portal_sessions WHERE name = ?", (name,))  # signed-in browsers lose access too
     return cur.rowcount > 0
 
 

@@ -110,6 +110,13 @@ def test_user_job_scope_in_api_and_page(tmp_path: Path) -> None:
     assert all(f"{REPO}-{name}" not in page.text for name in ("bob", "operator", "shared"))
 
 
+def test_login_cookie_is_a_session_id_not_the_token(tmp_path: Path) -> None:
+    c = _client(tmp_path)
+    assert c.post("/login", json={"token": TOKEN}).status_code == 200
+    cookie = c.cookies.get("codekiln_token")
+    assert cookie and TOKEN not in cookie and c.get("/api/jobs").status_code == 200
+
+
 def test_revocation_invalidates_bearer_and_existing_cookie(tmp_path: Path) -> None:
     c = _client(tmp_path)
     with closing(connect(str(tmp_path / "l.sqlite"))) as con:

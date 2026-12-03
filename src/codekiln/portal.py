@@ -384,10 +384,13 @@ def create_app(db: Path, token: str, ledger_csv: Path | None = None, budget_cap:
     def login(
         body: LoginIn, request: Request, response: Response, con: sqlite3.Connection = Depends(with_con)
     ) -> dict[str, str]:
-        if principal(con, body.token) is None:
+        user = principal(con, body.token)
+        if user is None:
             raise HTTPException(status_code=HTTP_UNAUTHORIZED, detail="wrong token")
+        # The cookie carries a random, expiring session id (stored hashed), never the token itself.
         response.set_cookie(
-            COOKIE, body.token, httponly=True, samesite="strict", secure=_is_https(request), max_age=86400
+            COOKIE, create_session(con, user), httponly=True, samesite="strict", secure=_is_https(request),
+            max_age=SESSION_SECONDS,
         )
         return {"status": "signed in"}
 
