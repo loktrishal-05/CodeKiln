@@ -4,8 +4,8 @@ CodeKiln combines fast deterministic unit/integration tests with real Harbor 0.2
 
 ## Automated Verification Summary
 
-- **Total tests:** **486 passed** (`tests/unit/` + `tests/integration/`) in ~5–8s without Docker required.
-- **Coverage gate:** **90.70%** line coverage across `5,956` statements (`--cov-fail-under=90` enforced in `.github/workflows/ci.yml`).
+- **Total tests:** **490 passed** (`tests/unit/` + `tests/integration/`) in ~5–8s without Docker required.
+- **Coverage gate:** **90.70%** line coverage across `5,959` statements (`--cov-fail-under=90` enforced in `.github/workflows/ci.yml`).
 - **Cross-OS CI:** `.github/workflows/ci.yml` tests Ubuntu, macOS, and Windows, verifies wheel packaging in a clean venv, checks `scripts/demo_run.sh`, guards against files > 1 MB or tracked secrets, and smoke-builds the factory `Dockerfile`.
 
 ## Test Suites (`tests/`)
@@ -26,7 +26,7 @@ CodeKiln combines fast deterministic unit/integration tests with real Harbor 0.2
 - **Harbor `nop` / `oracle`:** All 5 packages in `samples/` score `0.0` (`nop`) and `1.0` (`oracle`) with all **2,434** `pallets/click` regression tests green (`samples/harbor_logs/`).
 - **Cross-task matrix:** `5 × 5` matrix scores `1.00` on the diagonal and `0.00` across all 20 off-diagonal cells (`samples/variation_matrix.json`).
 - **Red team & isolated verifier:** `20 / 20` cheat trials scored `0.0` (`samples/red_team/`); `codekiln verify-isolated --oracle` verified `reward=1.0` on live Linux Docker.
-- **3-model solve rates (`samples/solve/`):** 45 isolated trials across `openai/gpt-oss-120b` (`8/15`, `53.3%`), `qwen/qwen3.8-27b` (`4/15`, `26.7%`), and `openai/gpt-oss-20b` (`0/15`, `0.0%`) with 0 crashes.
+- **3-model solve rates (`samples/solve/`):** 45 isolated trials (re-run Dec 4) across `openai/gpt-oss-120b` (`7/15`, `46.7%`), `qwen/qwen3.8-27b` (`4/15`, `26.7%`), and `openai/gpt-oss-20b` (`1/15`, `6.7%`; 10 attempts produced no usable patch) with 0 crashes.
 
 ## Commands
 

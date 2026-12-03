@@ -40,12 +40,15 @@ Each package scores `nop` **0.0** and `oracle` **1.0** under the real Harbor com
 
 | Package | Category | Repairs | Mutants killed | `gpt-oss-120b` | `qwen3.8-27b` | `gpt-oss-20b` |
 |---|---|:-:|:-:|:-:|:-:|:-:|
-| `click-completion-enabled` | core logic | 0 | 100% | 2/3 | 1/3 | 0/3 |
-| `click-parse-bool` | core logic | 2 | 100% | 3/3 | 3/3 | 0/3 |
+| `click-completion-enabled` | core logic | 0 | 100% | 1/3 | 1/3 | 0/3 |
+| `click-parse-bool` | core logic | 2 | 100% | 3/3 | 3/3 | 1/3 |
 | `click-parse-json-param` | core logic | 2 | 100% | 0/3 | 0/3 | 0/3 |
-| `click-prompt-int-range` | API / CLI | 0 | 80% | 3/3 | 0/3 | 0/3 |
-| `click-result-contains` | API / testing | 0 | 100% | 0/3 | 0/3 | 0/3 |
-| **Solve total** *(one-shot lower bound)* | | | | **8/15 (53.3%)** | **4/15 (26.7%)** | **0/15 (0.0%)** |
+| `click-prompt-int-range` | API / CLI | 0 | 80% | 1/3 | 0/3 | 0/3 |
+| `click-result-contains` | API / testing | 0 | 100% | 2/3 | 0/3 | 0/3 |
+| **Solve total** *(one-shot lower bound)* | | | | **7/15 (46.7%)** | **4/15 (26.7%)** | **1/15 (6.7%)** |
+| *Attempts with no usable patch* | | | | *1* | *3* | *10* |
+
+Solve rates were re-measured on Dec 4 after fixing a solver bug that discarded edits anchored as `class X` (#126); every attempt is in [`samples/solve/`](samples/solve/). "No usable patch" means the model's reply could not be applied (malformed edits, or for `gpt-oss-20b` mostly empty completions and HTTP 400s from the provider), so that model's rate is a floor. Nobody solves `click-parse-json-param`, and for a real reason: click's own regression test `test_light_imports` forbids a module-level `import json` (click keeps `import click` light), a rule the instruction never states and the agent has to discover in the repo. The reference imports `json` inside the function; a natural solution with a top-level import passes all 3 feature tests and still scores 0.0.
 
 <p align="center">
   <img src="docs/assets/dashboard.png" alt="Dashboard: funnel of where candidates stopped, and the cross-task variation matrix" width="640"><br>
@@ -280,8 +283,8 @@ flowchart TB
 ## Limitations
 
 - All five packages are difficulty **L2**; the planned L1 and L3 candidates did not survive the gates.
-- One repository so far (`pallets/click` 8.5.1 in `samples/`); experimental `zod` and `jsoncpp` adapters exist under `src/codekiln/packaging/adapters.py`.
-- Solve rates above (`samples/solve/`) are measured with the host-side one-shot `codekiln solve` lower bound (`8/15`, `4/15`, `0/15`); full multi-turn in-container agent runs (`codekiln eval`) require passing provider keys into containers. Not yet measured: the ideator's yield against the single writer.
+- Shipped samples come from one repository (`pallets/click` 8.5.1). The packager and Harbor gate are repo-agnostic: the `jsoncpp` (C++/ctest) adapter scored `nop` 0.0 / `oracle` 1.0 for real ([`docs/VALIDATION.md`](docs/VALIDATION.md)); the `zod` (vitest) adapter is blocked by zod's upstream package-manager config. The planner's import graph is Python-only.
+- Solve rates above (`samples/solve/`) are measured with the host-side one-shot `codekiln solve` lower bound (`7/15`, `4/15`, `1/15`); full multi-turn in-container agent runs (`codekiln eval`) require passing provider keys into containers. Not yet measured: the ideator's yield against the single writer.
 - A full model-driven `scripts/demo_run.sh` inside the Docker image needs an LLM key and has not been repeated. Verified there: `--dry-run`, and Harbor `nop` 0.0 / `oracle` 1.0 on a sample.
 - Licensed MIT (see [License](#license)).
 
@@ -295,7 +298,7 @@ CodeKiln is released under the [MIT License](LICENSE): free to use, copy, modify
 |---|---|---|
 | **Code Quality** | 73 source files, `ruff` (incl. `C901 <= 15`) = 0 errors, `mypy --strict` = 0 errors, single-source config & state machine, structured error logging | [`CODE_QUALITY.md`](CODE_QUALITY.md), [`docs/DECISIONS.md`](docs/DECISIONS.md) |
 | **Security** | 5 trust boundaries, strict CSP (`default-src 'self'`), CSRF `Origin` checks, 16 KB body limit, rate limiting, XXE-hardened XML parser, `pip-audit` = 0, CodeQL | [`SECURITY.md`](SECURITY.md) |
-| **Testing** | 486 tests passing across 60 files, **90.70%** coverage (`>= 90%` CI gate), cross-OS CI + Docker smoke + live Harbor/verifier evidence | [`TESTING.md`](TESTING.md) |
+| **Testing** | 490 tests passing across 58 files, **90.70%** coverage (`>= 90%` CI gate), cross-OS CI + Docker smoke + live Harbor/verifier evidence | [`TESTING.md`](TESTING.md) |
 | **Efficiency** | Deterministic AST planning before LLM calls, shared `codekiln/verifier:env-*` image cache, `sandbox_concurrency=1` cap, SQLite WAL + indexes, `$0` Pages | [`EFFICIENCY.md`](EFFICIENCY.md), [`docs/DEPLOY.md`](docs/DEPLOY.md) |
 | **Accessibility** | WCAG 2.2 AA semantic landmarks, skip links, form labels, live regions (no `alert()`), `44px` targets, `3px` `:focus-visible`, `prefers-reduced-motion` | [`ACCESSIBILITY.md`](ACCESSIBILITY.md) |
 | **Problem Alignment** | One reusable pipeline on pinned `click 8.5.1`, Harbor `nop=0.0`/`oracle=1.0`, `5×5` diagonal matrix, 20/20 red-team blocks, 3-model solve spread | [`PROBLEM_ALIGNMENT.md`](PROBLEM_ALIGNMENT.md) |

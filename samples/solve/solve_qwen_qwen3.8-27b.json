@@ -57,11 +57,11 @@
     "attempts": 3,
     "passed": 0,
     "solve_rate": 0.0,
-    "mean_reward": 0.111,
+    "mean_reward": 0.0,
     "outcomes": [
       {
         "outcome": "failed",
-        "reward": 0.3333333333333333,
+        "reward": 0.0,
         "detail": ""
       },
       {
@@ -119,7 +119,7 @@
       {
         "outcome": "no_patch",
         "reward": 0.0,
-        "detail": "no applicable edits: edit 0: no top-level def/class named 'class Result' in src/click/testing.py; available: BytesIOCopy, CliRunner, EchoingStdin, Result, StreamMixer, _FDCapture, _NamedTextIOWrapper, _pause_echo, make_input_stream"
+        "detail": "no applicable edits: reply must be a JSON object {\"edits\": [...]}"
       },
       {
         "outcome": "failed",
