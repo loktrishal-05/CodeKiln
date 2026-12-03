@@ -15,6 +15,7 @@ Every edit is checked against the real workspace and the finished diff is proven
 import ast
 import difflib
 import json
+import re
 import subprocess
 from collections import Counter
 from collections.abc import Mapping
@@ -162,7 +163,8 @@ def _add_import(text: str, line: str, path: str, i: int) -> str:
 def _symbol_end(text: str, symbol: str, path: str, i: int) -> int:
     tree = _parse(text, path, i)
     names = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)}
-    node = names.get(symbol)
+    # Models often quote the header ("class Result", "def f(x):"); found when a solver run lost every attempt to it.
+    node = names.get(symbol) or names.get(re.sub(r"^(?:async\s+)?(?:def|class)\s+|[(:].*$", "", symbol.strip()))
     if node is None:
         shown = ", ".join(sorted(names)[:40])
         raise SynthesisError(f"edit {i}: no top-level def/class named {symbol!r} in {path}; available: {shown}")

@@ -63,6 +63,13 @@ def test_insert_after_a_class_and_add_an_import_produce_a_patch_git_really_appli
     assert "def convert(self, value):\n        return str(value)\n\n\nclass JsonParamType" in result  # after the whole class
 
 
+@pytest.mark.parametrize("symbol", ["class StringParamType", "class StringParamType(ParamType):", "def helper()"])
+def test_insert_after_accepts_a_quoted_def_or_class_header(tmp_path: Path, symbol: str) -> None:
+    root = repo(tmp_path / "r")
+    diff = build_diff(root, [{"op": "insert_after", "path": "src/click/types.py", "symbol": symbol, "code": "X = 1"}])
+    assert "+X = 1" in diff
+
+
 def test_append_new_file_and_idempotent_import(tmp_path: Path) -> None:
     root = repo(tmp_path / "r")
     diff = build_diff(root, [
