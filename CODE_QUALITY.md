@@ -13,7 +13,7 @@ CodeKiln separates **host decision logic** (deterministic planning, edit-based d
 | Strict typing (`mypy`) | **0 issues in 73 source files** (`strict = true`) | `.github/workflows/ci.yml` |
 | Pre-commit hooks | Ruff lint/format, Mypy, YAML/size/whitespace | `.pre-commit-config.yaml` |
 | Longest modules | `src/codekiln/cli.py` (1,483 lines), `src/codekiln/portal.py` (531 lines) | Decomposed into named helpers |
-| Test suite & line coverage | **486 passed**, **90.70%** line coverage (`>= 90%` gate) | `.github/workflows/ci.yml` |
+| Test suite & line coverage | **490 passed**, **90.70%** line coverage (`>= 90%` gate) | `.github/workflows/ci.yml` |
 
 ## Architecture & Engineering Principles
 
